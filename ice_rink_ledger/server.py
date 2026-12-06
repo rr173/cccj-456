@@ -22,6 +22,7 @@ if str(PROJECT_DIR) not in sys.path:
 
 from service import LedgerService  # noqa: E402
 from rental import RentalService  # noqa: E402
+from gate_ledger import GateLedgerService  # noqa: E402
 from storage import Database  # noqa: E402
 from solver import LedgerError  # noqa: E402
 
@@ -31,6 +32,7 @@ MAX_BODY_BYTES = 1_000_000
 class IceLedgerHandler(BaseHTTPRequestHandler):
     service: LedgerService | None = None
     rental_service: RentalService | None = None
+    gate_service: GateLedgerService | None = None
 
     server_version = "IceRinkLedger/1.0"
 
@@ -130,6 +132,25 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
             elif len(parts) == 3 and parts[0] == "api" and parts[1] == "requests":
                 result = self.service.get_idempotent_request(parts[2])
 
+            # -------------------------------------------- gate handover ledger
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "sessions"
+                and parts[3] == "gate-ledger"
+            ):
+                assert self.gate_service is not None
+                result = self.gate_service.gate_status(parts[2])
+            elif (
+                len(parts) == 6
+                and parts[0] == "api"
+                and parts[1] == "sessions"
+                and parts[3] == "gates"
+                and parts[5] == "allocation"
+            ):
+                assert self.gate_service is not None
+                result = self.gate_service.get_allocation(parts[2], parts[4])
+
             # ------------------------------------------------ rental ledger
             elif parts == ["api", "rental", "ledger"]:
                 assert self.rental_service is not None
@@ -199,6 +220,24 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
                 and parts[3] == "clear"
             ):
                 result = self.service.clear_session(parts[2], request_id, body)
+
+            # -------------------------------------------- gate handover ledger
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "sessions"
+                and parts[3] == "gate-grants"
+            ):
+                assert self.gate_service is not None
+                result = self.gate_service.grant_quota(parts[2], request_id, body)
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "sessions"
+                and parts[3] == "gate-records"
+            ):
+                assert self.gate_service is not None
+                result = self.gate_service.upload_records(parts[2], request_id, body)
 
             # ------------------------------------------------ rental ledger
             elif parts == ["api", "rental", "shoes"]:
@@ -272,14 +311,16 @@ def main() -> int:
     db = Database(args.db)
     service = LedgerService(args.db, db=db)
     rental_service = RentalService(db)
+    gate_service = GateLedgerService(db)
     IceLedgerHandler.service = service
     IceLedgerHandler.rental_service = rental_service
+    IceLedgerHandler.gate_service = gate_service
     httpd = ThreadingHTTPServer((args.host, args.port), IceLedgerHandler)
     httpd.daemon_threads = True
 
     print(
         f"Ice-rink ledger listening on http://{args.host}:{args.port} "
-        f"(db={args.db}; maintenance + skate rental ledgers enabled)",
+        f"(db={args.db}; maintenance + skate rental + gate handover ledgers enabled)",
         flush=True,
     )
     try:
@@ -290,6 +331,7 @@ def main() -> int:
         httpd.server_close()
         service.close()
         rental_service.close()
+        gate_service.close()
     return 0
 
 

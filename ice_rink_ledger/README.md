@@ -1,9 +1,10 @@
-# 社区冰场台账后端（分区养护 + 租鞋预约）
+# 社区冰场台账后端（分区养护 + 租鞋预约 + 门岗交接）
 
-一个只模拟台账的本地 Python HTTP 后端（仅标准库），包含两套共享同一 SQLite 数据库、同一请求号幂等表与同一写事务串行化机制的台账：
+一个只模拟台账的本地 Python HTTP 后端（仅标准库），包含三套共享同一 SQLite 数据库、同一请求号幂等表与同一写事务串行化机制的台账，外加可独立断网运行的门岗进程：
 
 1. **分区养护台账**：用整数毫米登记格厚与开放闭区间，枚举刮冰机趟长的所有可能情况，约束迟到/订正读数，计算每格当前可能厚度区间，并管理“开放场次 → 待清场 → 实际清场”的状态（见下文第 1–6 节）。
 2. **租鞋预约台账**：每双鞋有唯一编号、尺码、款式与可用/停用状态；团体预约给出整数时刻的半开时段 `[start, end)` 与每位成员可接受的“尺码+款式”组合；值班员单向推进整数台账时钟（初始 0），系统按原受理顺序贪心保留整组订单（承诺 / 待调剂），支持整组逐人实际领鞋、逐双归还与修理、逾期鞋冻结、取消/失效、重算恢复，以及为新单重排尚未领鞋订单的拟分配（见下文第 7–13 节）。
+3. **门岗交接台账**：开场时可启用门岗台账并登记同时在场人数上限；中心给各门岗下发进场额度与可验票号；门岗是独立进程、各用各的持久存储，断网时凭已收到的额度放行/登记离场并出具纸面凭条，网络恢复后分批回传；中心核对同一凭条的进、离场记录后才周转名额，等所有曾获额度的门岗交接完、已核实进场全部结清，值班员才能通过原清场入口确认实际清场并把冰面交还养护（见下文第 14–20 节）。
 
 - 语言：Python 3.11（仅标准库；无需 pip 安装依赖）
 - 存储：SQLite（WAL，文件持久化，重启后继续办理实际占用和待调剂订单）
@@ -355,12 +356,15 @@ curl -sS -X POST http://127.0.0.1:8080/api/sessions/S1/clear \
 
 ```text
 ice_rink_ledger/
-├── run.sh                         # 启动脚本（同时启用养护与租鞋两套台账）
-├── server.py                      # stdlib HTTP 路由与 JSON 错误处理（两套 API）
+├── run.sh                         # 启动脚本（同时启用养护、租鞋、门岗三套台账）
+├── server.py                      # stdlib HTTP 路由与 JSON 错误处理（三套 API）
 ├── service.py                     # 养护台账业务用例、幂等、事务、场次状态联动
 ├── solver.py                      # 养护：完整情况枚举、非负检查、区间与开放判定
 ├── rental.py                      # 租鞋：schema、预约取舍/重算、领还/修理/时钟、幂等
 ├── rental_solver.py               # 租鞋：带时间区间的整组鞋分配 CSP 精确求解（MRV 回溯）
+├── gate_ledger.py                 # 门岗（中心侧）：schema、额度下发、回传核对、交接与清场联动
+├── gate.py                        # 门岗进程：独立持久存储，断网放行/离场/封存，恢复后分批回传
+├── proxy.py                       # 可开关 TCP 代理：真实断开/恢复门岗到中心的链路
 ├── storage.py                     # SQLite schema、连接、序列化和读取模型
 ├── data/                          # 运行时 SQLite 数据库（默认 ledger.db）
 ├── examples/
@@ -371,10 +375,13 @@ ice_rink_ledger/
 │   ├── rental_demo.py             # 租鞋自动端到端 HTTP 演示（三剧情+重启/并发）
 │   ├── rental_curl_walkthrough.sh# 租鞋可复现 curl 剧本
 │   ├── rental_demo_transcript.txt # 本次租鞋 demo 输出（130 项检查）
-│   └── rental_curl_walkthrough.txt# 本次租鞋 curl 剧本输出
+│   ├── rental_curl_walkthrough.txt# 本次租鞋 curl 剧本输出
+│   ├── gate_demo.py               # 门岗交接自动端到端演示（三展示点+断网/重启/幂等）
+│   └── gate_demo_transcript.txt   # 本次门岗 demo 输出（46 项检查）
 └── tests/
     ├── test_ledger.py             # 养护原子拒绝、替换链、限制、幂等、重启等测试
-    └── test_rental.py             # 租鞋取舍贪心、三剧情、领还门禁、幂等、重启、并发
+    ├── test_rental.py             # 租鞋取舍贪心、三剧情、领还门禁、幂等、重启、并发
+    └── test_gate_ledger.py        # 门岗容量不变量、挂起/结清、去重/拒收、封存回收、清场联动
 ```
 
 本服务面向本地值班台模拟，不包含登录鉴权；默认只绑定回环地址。若改为 `--host 0.0.0.0` 暴露到网络，应先置于可信内网或反向代理鉴权之后。
@@ -636,3 +643,155 @@ curl -sS "$BASE/api/rental/ledger"
 - 单次新增鞋 ≤100 双；每单成员 1–50 人；请求体 ≤1 MB；ID 规则与养护接口一致。
 - 求解器为精确回溯（MRV + 区间剪枝 + 确定性候选序），适合值班台模拟规模（数十到数百双鞋/订单）。贪心在每次重算中对前缀反复求解，数据量更大时可在 `rental_solver.py` 调整节点预算或改用更强的匹配/调度算法，接口与表结构无需变化。
 - 租鞋时钟是独立的整数逻辑时钟，与养护台账的 ISO 时间戳互不影响；租鞋不读取养护的格/场次数据，两套业务可独立演示或同时办理。
+
+---
+
+# 第三部分：门岗交接台账
+
+冰场有两个入口，网络不稳时门岗仍要给持票人办进出场。门岗交接台账在既有养护台账之上按场次增加门岗交接：中心下发进场额度与可验票号，门岗（独立进程、各自持久存储）断网时凭已收到的额度放行/登记离场并出具纸面凭条，网络恢复后分批回传；中心核对到同一凭条的进、离场记录后才周转名额；所有曾获额度的门岗交接完、已核实进场全部结清后，值班员才能通过原清场入口确认实际清场，把冰面交还养护。
+
+中心侧实现于 `gate_ledger.py`（与养护/租鞋共享同一 SQLite、同一写锁、同一 `idempotency_keys` 表）；门岗进程为 `gate.py`（自有 SQLite 文件）；`proxy.py` 是可开关的 TCP 代理，用来真实断开/恢复门岗到中心的链路。
+
+## 14. 拓扑与运行方式
+
+```text
+                 ┌──────────────┐
+  值班员/票务实务 │   中心台账服务   │  server.py（养护+租鞋+门岗三套台账，同一数据库）
+                 └──────▲───────┘
+            可开关链路   │（proxy.py，断开后门岗得到真实连接错误）
+        ┌───────────────┴───────────────┐
+        │                               │
+  ┌─────┴─────┐                   ┌─────┴─────┐
+  │ 门岗 A 进程 │                   │ 门岗 B 进程 │  gate.py，各自独立 SQLite
+  └───────────┘                   └───────────┘
+```
+
+```bash
+cd /workspace/ice_rink_ledger
+
+# 1) 中心（三套台账同库同服务）
+python3 -I server.py --host 127.0.0.1 --port 8080 --db data/ledger.db
+
+# 2) 两条可开关链路（门岗的 --center 指向代理而非中心直连）
+python3 -I proxy.py --listen 9001 --target 127.0.0.1:8080 --control 9101
+python3 -I proxy.py --listen 9002 --target 127.0.0.1:8080 --control 9102
+
+# 3) 两个门岗（各自独立持久存储）
+python3 -I gate.py --gate-id A --port 8101 --db data/gate-A.db --center http://127.0.0.1:9001
+python3 -I gate.py --gate-id B --port 8102 --db data/gate-B.db --center http://127.0.0.1:9002
+
+# 断开/恢复门岗 A 的链路（模拟断网）
+curl -sS -X POST http://127.0.0.1:9101/down
+curl -sS -X POST http://127.0.0.1:9101/up
+```
+
+门岗只在 `sync`（拉取额度）与 `upload`（回传记录）时访问中心；放行、离场登记、停用封存全部本地完成，断网时照常办理。中心与门岗各自重启后继续办理；门岗重启不能重新使用已经消耗或封存的额度。
+
+## 15. 核心规则
+
+### 15.1 启用、额度与票号
+
+- 开场（`POST /api/cycles/{cid}/sessions`）时可选带 `"gate_ledger": {"max_occupancy": N}` 启用门岗台账并登记**同时在场人数上限**；未启用的场次沿用原规则（清场无门岗检查）。
+- `POST /api/sessions/{sid}/gate-grants` 给门岗下发进场额度及该门岗可验的票号。**每张票在同一场次只归一个入口验票**（重复分配 `409 TICKET_ALREADY_ASSIGNED`），**只能进场一次**（门岗本地先拦，中心回传时复查 `rejected:ticket_already_entered`）。
+- **容量不变量**：`已核实在场人数 + 仍可能凭已发额度进场的人数 ≤ 上限`。“仍可能进场”按每个门岗 `已下发 − 已回传消耗` 计算；门岗未交接完前保守保留——只要门岗还有额度，中心未收到进场回传也要为可能已经放行的人留位。超发返回 `409 QUOTA_CAPACITY_EXCEEDED`。
+- 值班员在场次进行中周转已腾出的名额：同一凭条的进、离场记录都核对到后名额结清，`issuable_now` 回升，可再下发。**门岗本地收到离场记录时不能自行增加进场额度**（门岗额度只能来自中心下发后 `sync`）。
+
+### 15.2 门岗本地办理（断网可办）
+
+- **放行**：门岗只能用已经收到并持久化的额度放行本门岗的票；**先持久登记进场记录才算放行成功**，然后出具指向该次进场的凭条（`receipt_id` = 进场记录编号，模拟纸面凭条）。
+- **离场**：持凭条可从任意门岗离场（含非进场门岗），断网时同样先持久登记离场记录。
+- **停用封存**：门岗可本地停止本场进场并封存进场记录（数量 + 哈希），之后仍可登记离场；封存单随回传送达中心作为停用确认。
+
+### 15.3 回传核对（中心）
+
+- 网络恢复后**分批回传**（`POST /api/sessions/{sid}/gate-records`，门岗侧 `batch_size` 控制）。
+- **离场可能先于对应进场到达中心**：先保留记录挂起（`pending`），等对应进场核上后结清；**一次进场只释放一个名额**（同一凭条只接受一条离场记录，第二条 `rejected:duplicate_exit`）。
+- **相同的记录重传只记一次**（按 `record_id` 去重，响应 `duplicate`）；**同一记录编号改了内容须拒绝**（内容哈希比对，`rejected:content_conflict`）；**同一成功请求重送取回原结果**（共享 `idempotency_keys`，响应带 `"replayed": true`；同号不同内容 `409 IDEMPOTENCY_CONFLICT`）。
+- 中心要等到**门岗确认停用本场进场额度**（封存单到达）**且封存前的进场记录齐全**（数量与哈希一致），**才能回收该门岗没用的额度**；停用确认和记录可能乱序到达，两条路径都会触发回收检查。
+- 场次因原有读数规则转为待清场时，中心**立即停发**该场进场额度（`409 QUOTA_ISSUING_STOPPED`，并写 `gate_quota_issuing_stopped` 场次事件）；断网门岗此前收到的额度**不自动收回**，仍按实际回传交接。
+
+### 15.4 清场与养护联动
+
+- 中心查询 `GET /api/sessions/{sid}/gate-ledger` 可区分：**已核实在场**（`verified_present`/`present`）、**尚待核对的离场**（`pending_exits`/`pending_exit_records`）、**尚未交接完的门岗**（`gates_not_handed_over`/`gates`）和**当前可发名额**（`issuable_now`）。
+- **所有曾获进场额度的门岗交接完、已核实的进场全部结清后**，值班员才能通过原入口 `POST /api/sessions/{sid}/clear` 确认实际清场，否则 `409 GATE_HANDOVER_INCOMPLETE`（明细列出未交接门岗、在场凭条、待核对离场）。
+- 该检查与回传、停发和养护门禁在同一事务、同一数据库内保持一致：清场不放行，养护趟登记就仍是 `409 OCCUPIED_CELL`；清场确认后格才释放，冰面交还养护。
+
+## 16. 中心 HTTP API（门岗部分）
+
+所有 mutation 必须带 `request_id`（JSON 字段或 `X-Request-Id` 头），幂等语义与第 3.5 节一致。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/sessions/{sid}/gate-ledger` | 中心查询：已核实在场 / 尚待核对离场 / 未交接完门岗 / 当前可发名额 |
+| POST | `/api/sessions/{sid}/gate-grants` | 下发进场额度与可验票号 `{"gate_id":"A","amount":3,"tickets":["T1","T2"]}` |
+| GET | `/api/sessions/{sid}/gates/{gate_id}/allocation` | 门岗拉取本场下发给自己的额度与票号 |
+| POST | `/api/sessions/{sid}/gate-records` | 门岗分批回传 `{"gate_id","entries":[],"exits":[],"seal":{...}\|null}` |
+
+开场启用门岗台账：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/api/cycles/DEMO-G/sessions \
+  -H 'Content-Type: application/json' -H 'X-Request-Id: req-open-s1' \
+  --data '{"id":"S1","cell_ids":["C1"],"gate_ledger":{"max_occupancy":5}}'
+```
+
+回传记录格式：
+
+```json
+{
+  "gate_id": "A",
+  "entries": [{"record_id":"...","session_id":"S1","gate_id":"A","ticket_no":"T1","receipt_id":"...","ts":"..."}],
+  "exits":   [{"record_id":"...","session_id":"S1","gate_id":"A","receipt_id":"...","ts":"..."}],
+  "seal":    {"seal_id":"...","session_id":"S1","gate_id":"A","entry_count":3,"ids_hash":"sha256..."}
+}
+```
+
+响应中 `results` 逐条给出核对结论：`accepted` / `accepted_settled` / `accepted_pending` / `duplicate` / `rejected:content_conflict` / `rejected:ticket_already_entered` / `rejected:duplicate_exit` / `rejected:seal_conflict` / `rejected:wrong_session` / `rejected:invalid_record`；封存单为 `accepted_reclaimed` 或 `accepted_pending_records`。
+
+## 17. 门岗进程 HTTP API
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/healthz` | 健康检查 |
+| POST | `/sessions/{sid}/sync` | 从中心拉取本场额度与票号并持久化（断网前须已拉到本地） |
+| POST | `/sessions/{sid}/admit` | 验票放行 `{"request_id","ticket_no"}` → 凭条；先持久登记再出条 |
+| POST | `/sessions/{sid}/exit` | 凭条离场 `{"request_id","receipt_id"}`（可在非进场门岗、断网时办理） |
+| POST | `/sessions/{sid}/seal` | 本地停止本场进场并封存进场记录（之后仍可登记离场） |
+| POST | `/sessions/{sid}/upload` | 分批回传 `{"batch_size":N}` 或 `{"seal_only":true}` |
+| GET | `/sessions/{sid}/view` | 门岗本地视图（额度、已消耗、封存、待回传记录） |
+
+门岗侧 `admit/exit/seal` 同样要求 `request_id`：同一成功请求重送取回原结果（重放响应带 `"replayed": true`），同号不同内容 `409 IDEMPOTENCY_CONFLICT`。门岗错误码：`NO_ALLOCATION` / `SEALED` / `TICKET_NOT_ASSIGNED` / `TICKET_ALREADY_ENTERED` / `QUOTA_EXHAUSTED` / `ALREADY_EXITED` / `CENTER_UNREACHABLE`(502)。
+
+## 18. 中心门岗错误码
+
+| HTTP | code | 触发条件 |
+|---:|---|---|
+| 409 | `GATE_LEDGER_NOT_ENABLED` | 场次未启用门岗台账却办理门岗业务 |
+| 409 | `QUOTA_ISSUING_STOPPED` | 场次已转待清场/已清场，进场额度立即停发 |
+| 409 | `QUOTA_CAPACITY_EXCEEDED` | 已核实在场 + 已发额度留位 + 本次新发超过上限 |
+| 409 | `TICKET_ALREADY_ASSIGNED` | 票号在本场次已分给其他入口 |
+| 409 | `GATE_HANDOVER_INCOMPLETE` | 清场时仍有门岗未交接完或有进场未结清 |
+| 409 | `IDEMPOTENCY_CONFLICT` | 同一请求号用于不同内容（沿用既有语义） |
+
+## 19. 可复跑示例
+
+```bash
+cd /workspace/ice_rink_ledger
+python3 -I examples/gate_demo.py          # 自起全部进程（临时目录/端口），跑完即清理
+python3 -I examples/gate_demo.py --keep   # 保留进程与数据目录供手工查看
+python3 -I tests/test_gate_ledger.py      # 门岗规则离线测试（9 个用例）
+```
+
+`examples/gate_demo.py` 用两个门岗进程 + 两条可开关链路跑出确定性剧情（46 项检查），覆盖三个规定展示点：
+
+1. **跨门岗离场先传到中心**：持 A 的凭条在 B 离场，B 在线回传时 A 的进场记录尚未到达（A 断网），中心挂起待核对；A 补传进场后结清，一次进场只释放一个名额。
+2. **断网门岗补传**：A 断网期间离线放行 T6、登记 R2 离场、本地封存（重启后封存与已消耗额度不重用）；恢复链路后先送停用确认（封存单先于记录到达，中心等记录齐全才回收），再分批补传进场/离场记录，中心按实际回传交接。
+3. **读数触发停场等交接**：订正读数使 C1 超出开放区间，S1 按原有读数规则转待清场，中心立即停发额度；清场（`GATE_HANDOVER_INCOMPLETE`）与养护趟（`OCCUPIED_CELL`）都被拒，直到 A/B 全部交接完、已核实进场全部结清，值班员才通过原入口确认实际清场，养护趟随即放行。
+
+剧情还演示：额度发满后超发被拒、票号归属唯一、放行/下发/回传的请求号幂等与篡改拒收、离场结清后名额周转再下发、门岗本地登记离场不自行增加额度、中心与门岗各自重启后继续办理、未启用门岗台账的对照场次沿用原规则。
+
+## 20. 并发、事务与重启
+
+- 中心侧门岗台账与养护/租鞋共用同一 `Database`：每个写操作在一个 `BEGIN IMMEDIATE` 事务内完成“幂等检查 → 校验 → 写入 → 联动（停发事件/回收/交接完成事件）→ 保存幂等结果”，进程内 `RLock` 串行化。
+- 门岗进程使用自有 SQLite（WAL）与进程内锁；放行/离场/封存都是“先持久登记，再返回结果”，重启后已消耗/已封存额度不可重用。
+- 清场联动检查（`assert_clearable_tx`）在 `clear_session` 的同一事务内执行，因此与回传核对、停发硬门禁、养护趟 `OCCUPIED_CELL` 检查天然一致；未启用门岗台账的场次不经过该检查，沿用原规则。

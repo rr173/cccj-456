@@ -658,6 +658,13 @@ class LedgerService:
                             reason,
                             trigger_at,
                         )
+                        # 门岗台账联动：场次转待清场立即停发该场进场额度
+                        # （已下发给断网门岗的额度不自动收回）。
+                        from gate_ledger import on_pending_clearance_tx
+
+                        on_pending_clearance_tx(
+                            conn, session["id"], cycle_id, request_id, trigger_at
+                        )
                         affected_session_ids.append(session["id"])
                     elif session["status"] == "pending_clearance":
                         self._add_event(
@@ -827,8 +834,19 @@ class LedgerService:
                 opened_at,
             )
 
+            # 可选：开场时启用门岗台账并登记同时在场人数上限（第三部分）。
+            # 延迟导入避免循环依赖（gate_ledger 从本模块导入 Result）。
+            gate_ledger_info = None
+            if payload.get("gate_ledger") is not None:
+                from gate_ledger import enable_gate_ledger_tx
+
+                gate_ledger_info = enable_gate_ledger_tx(
+                    conn, session_id, cycle_id, payload["gate_ledger"], request_id
+                )
+
             session = serialize_session(conn, session_id)
-            body = {"session": session, "evaluation": evaluation}
+            body = {"session": session, "evaluation": evaluation,
+                    "gate_ledger": gate_ledger_info}
             result = Result(201, body)
             self._store_result(conn, request_id, "POST", path, payload_hash, result)
             return result
@@ -861,6 +879,14 @@ class LedgerService:
                 )
             else:
                 previous_status = row["status"]
+                # 门岗台账联动（第三部分）：启用门岗台账的场次必须等所有曾获
+                # 进场额度的门岗交接完、已核实进场全部结清，才允许确认实际清场；
+                # 未启用门岗台账的场次沿用原规则。检查与状态翻转在同一事务内，
+                # 因此与回传、停发和养护门禁（OCCUPIED_CELL）保持一致。
+                from gate_ledger import assert_clearable_tx
+
+                assert_clearable_tx(conn, session_id)
+
                 cleared_at = now_iso()
                 conn.execute(
                     """
