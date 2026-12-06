@@ -23,6 +23,7 @@ if str(PROJECT_DIR) not in sys.path:
 from service import LedgerService  # noqa: E402
 from rental import RentalService  # noqa: E402
 from gate_ledger import GateLedgerService  # noqa: E402
+from refund import RefundService, PaymentHttpClient  # noqa: E402
 from storage import Database  # noqa: E402
 from solver import LedgerError  # noqa: E402
 
@@ -33,6 +34,7 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
     service: LedgerService | None = None
     rental_service: RentalService | None = None
     gate_service: GateLedgerService | None = None
+    refund_service: RefundService | None = None
 
     server_version = "IceRinkLedger/1.0"
 
@@ -169,6 +171,58 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
             ):
                 assert self.rental_service is not None
                 result = self.rental_service.get_order(parts[3])
+
+            # ------------------------------------------------ ticket refund ledger
+            elif parts == ["api", "refund", "ledger"]:
+                assert self.refund_service is not None
+                result = self.refund_service.ledger()
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "orders"
+            ):
+                assert self.refund_service is not None
+                result = self.refund_service.get_order(parts[3])
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "tickets"
+            ):
+                assert self.refund_service is not None
+                session_id = None
+                query = urlparse(self.path).query
+                for item in query.split("&"):
+                    if item.startswith("session_id="):
+                        session_id = item.split("=", 1)[1] or None
+                result = self.refund_service.get_ticket(parts[3], session_id=session_id)
+            elif (
+                len(parts) == 6
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "sessions"
+                and parts[4] == "tickets"
+            ):
+                assert self.refund_service is not None
+                result = self.refund_service.get_ticket(parts[5], session_id=parts[3])
+            elif (
+                len(parts) == 6
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "orders"
+                and parts[4] == "tickets"
+            ):
+                assert self.refund_service is not None
+                result = self.refund_service.get_ticket(parts[5], order_id=parts[3])
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "payments"
+            ):
+                assert self.refund_service is not None
+                result = self.refund_service.get_payment_live(parts[3])
             else:
                 raise LedgerError("NOT_FOUND", f"unknown GET path {path!r}", status=404)
 
@@ -277,6 +331,26 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
                     result = self.rental_service.cancel_order(order_id, request_id, body)
                 else:
                     result = self.rental_service.pickup_order(order_id, request_id, body)
+
+            # ------------------------------------------------ ticket refund ledger
+            elif parts == ["api", "refund", "orders"]:
+                assert self.refund_service is not None
+                result = self.refund_service.register_order(request_id, body)
+            elif parts == ["api", "refund", "reconcile"]:
+                assert self.refund_service is not None
+                result = self.refund_service.reconcile(request_id, body)
+            elif (
+                len(parts) == 7
+                and parts[0] == "api"
+                and parts[1] == "refund"
+                and parts[2] == "orders"
+                and parts[4] == "tickets"
+                and parts[6] == "refund"
+            ):
+                assert self.refund_service is not None
+                result = self.refund_service.refund_ticket(
+                    parts[3], parts[5], request_id, body
+                )
             else:
                 raise LedgerError("NOT_FOUND", f"unknown POST path {path!r}", status=404)
 
@@ -306,21 +380,32 @@ def main() -> int:
         default=str(default_db),
         help="SQLite database path (default: <project>/data/ledger.db)",
     )
+    parser.add_argument(
+        "--payment-url",
+        default="http://127.0.0.1:8090",
+        help="base URL of the independent simulated payment process "
+        "(payment.py; default: http://127.0.0.1:8090)",
+    )
     args = parser.parse_args()
 
     db = Database(args.db)
     service = LedgerService(args.db, db=db)
     rental_service = RentalService(db)
     gate_service = GateLedgerService(db)
+    refund_service = RefundService(
+        db, PaymentHttpClient(args.payment_url, timeout=6.0)
+    )
     IceLedgerHandler.service = service
     IceLedgerHandler.rental_service = rental_service
     IceLedgerHandler.gate_service = gate_service
+    IceLedgerHandler.refund_service = refund_service
     httpd = ThreadingHTTPServer((args.host, args.port), IceLedgerHandler)
     httpd.daemon_threads = True
 
     print(
         f"Ice-rink ledger listening on http://{args.host}:{args.port} "
-        f"(db={args.db}; maintenance + skate rental + gate handover ledgers enabled)",
+        f"(db={args.db}; maintenance + skate rental + gate handover + "
+        f"ticket refund ledgers enabled; payment end={args.payment_url})",
         flush=True,
     )
     try:
@@ -332,6 +417,7 @@ def main() -> int:
         service.close()
         rental_service.close()
         gate_service.close()
+        refund_service.close()
     return 0
 
 

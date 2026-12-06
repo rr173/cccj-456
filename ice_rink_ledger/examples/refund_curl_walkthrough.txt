@@ -1,0 +1,2071 @@
+Temporary work directory: /tmp/ice-refund-curl-MUHFlk
+
+======================================================================
+# 1. Register thickness cycle RC (cell C1 open interval [90,110] mm)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/cycles" -H "X-Request-Id: curl-rc-cycle" --data '{"id":"RC","name":"curl 退费剧本","cells":[{"id":"C1","initial_mm":100,"open_min_mm":90,"open_max_mm":110}]}'
+{
+  "cycle": {
+    "id": "RC",
+    "name": "curl 退费剧本",
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "edges": [],
+    "cells": [
+      {
+        "id": "C1",
+        "position": 0,
+        "initial_mm": 100,
+        "open_min_mm": 90,
+        "open_max_mm": 110
+      }
+    ],
+    "passes": [],
+    "readings": [],
+    "sessions": []
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 2. Ambiguous maintenance pass P1 (length 0 or 1, +25 mm per C1)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/cycles/RC/passes" -H "X-Request-Id: curl-rc-pass" --data '{"id":"PC1","route":["C1"],"delta_mm":25,"possible_lengths":[0,1]}'
+{
+  "pass": {
+    "id": "PC1",
+    "seq": 1,
+    "route": [
+      "C1"
+    ],
+    "delta_mm": 25,
+    "possible_lengths": [
+      0,
+      1
+    ],
+    "multi_length": true,
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "request_id": "curl-rc-pass"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 2,
+    "feasible_scenarios": 2,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 125
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 3. Anchor reading R0 = 100 after P1 forces length 0
+$ curl -sS -X POST "http://127.0.0.1:50183/api/cycles/RC/readings" -H "X-Request-Id: curl-rc-r0" --data '{"id":"RR0","cell_id":"C1","value_mm":100,"anchor_type":"pass","anchor_pass_id":"PC1"}'
+{
+  "reading": {
+    "id": "RR0",
+    "cell_id": "C1",
+    "value_mm": 100,
+    "anchor_type": "pass",
+    "anchor_pass_id": "PC1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "request_id": "curl-rc-r0"
+  },
+  "replaced_reading": null,
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 2,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 100
+      }
+    }
+  },
+  "sessions": [],
+  "affected_session_ids": []
+}
+[HTTP 201]
+
+======================================================================
+# 4. Open SRC with the gate ledger enabled (max occupancy 10)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/cycles/RC/sessions" -H "X-Request-Id: curl-rc-open" --data '{"id":"SRC","cell_ids":["C1"],"gate_ledger":{"max_occupancy":10}}'
+{
+  "session": {
+    "id": "SRC",
+    "cycle_id": "RC",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T13:34:55+00:00",
+    "opened_request_id": "curl-rc-open",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 110,
+        "open_min_mm": 90,
+        "possible_max_mm": 100,
+        "possible_min_mm": 100
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": "curl-rc-open",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 110,
+              "open_min_mm": 90,
+              "possible_max_mm": 100,
+              "possible_min_mm": 100
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "event_type": "gate_ledger_enabled",
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": "curl-rc-open",
+        "detail": {
+          "max_occupancy": 10
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 2,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 100
+      }
+    }
+  },
+  "gate_ledger": {
+    "max_occupancy": 10
+  }
+}
+[HTTP 201]
+
+----------------------------------------------------------------------
+# [payment-end] 5. Register original payment PAY-C1 with received 2500 cents
+$ curl -sS -X POST "http://127.0.0.1:45993/admin/payments" --data '{"credential":"PAY-C1","received_cents":2500}'
+{
+  "credential": "PAY-C1",
+  "received_cents": 2500,
+  "refunded_cents": 0,
+  "remaining_refundable_cents": 2500,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": []
+}
+[HTTP 201]
+
+----------------------------------------------------------------------
+# [payment-end] 6. Register original payment PAY-C2 with received 2500 cents
+$ curl -sS -X POST "http://127.0.0.1:45993/admin/payments" --data '{"credential":"PAY-C2","received_cents":2500}'
+{
+  "credential": "PAY-C2",
+  "received_cents": 2500,
+  "refunded_cents": 0,
+  "remaining_refundable_cents": 2500,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": []
+}
+[HTTP 201]
+
+======================================================================
+# 7. Grant gate A quota 2 with tickets T-CP and T-CX (no upload yet)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/sessions/SRC/gate-grants" -H "X-Request-Id: curl-rc-grant" --data '{"gate_id":"A","amount":2,"tickets":["T-CP","T-CX"]}'
+{
+  "session_id": "SRC",
+  "grant": {
+    "grant_id": "G-335acc6af152",
+    "gate_id": "A",
+    "amount": 2,
+    "tickets": [
+      "T-CP",
+      "T-CX"
+    ],
+    "created_at": "2026-12-06T13:34:55+00:00"
+  },
+  "gate": {
+    "issued": 2,
+    "consumed_known": 0,
+    "outstanding": 2,
+    "deactivated": false,
+    "reclaimed": false,
+    "handed_over": false
+  },
+  "issuable_now": 8
+}
+[HTTP 201]
+
+======================================================================
+# 8. Register paid group order GRC: T-CP pending gate, T-CR refundable
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/orders" -H "X-Request-Id: curl-reg-grc" --data '{"id":"GRC","session_id":"SRC","name":"curl 同一团体两笔合付","tickets":[
+    {"ticket_no":"T-CP","allocations":[
+      {"payment_id":"PAY-C1","amount_cents":2000},
+      {"payment_id":"PAY-C2","amount_cents":1000}]},
+    {"ticket_no":"T-CR","allocations":[
+      {"payment_id":"PAY-C1","amount_cents":500},
+      {"payment_id":"PAY-C2","amount_cents":1500}]}]}'
+{
+  "order": {
+    "id": "GRC",
+    "session_id": "SRC",
+    "session_status": "active",
+    "measurement_stop": {
+      "stopped": false
+    },
+    "name": "curl 同一团体两笔合付",
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "request_id": "curl-reg-grc",
+    "payload": {
+      "id": "GRC",
+      "name": "curl 同一团体两笔合付",
+      "request_id": "curl-reg-grc",
+      "session_id": "SRC",
+      "tickets": [
+        {
+          "allocations": [
+            {
+              "amount_cents": 2000,
+              "payment_id": "PAY-C1"
+            },
+            {
+              "amount_cents": 1000,
+              "payment_id": "PAY-C2"
+            }
+          ],
+          "ticket_no": "T-CP"
+        },
+        {
+          "allocations": [
+            {
+              "amount_cents": 500,
+              "payment_id": "PAY-C1"
+            },
+            {
+              "amount_cents": 1500,
+              "payment_id": "PAY-C2"
+            }
+          ],
+          "ticket_no": "T-CR"
+        }
+      ]
+    },
+    "payment_bindings": [
+      {
+        "payment_id": "PAY-C1",
+        "received_cents": 2500,
+        "allocated_cents": 2500,
+        "confirmed_refunded_cents": 0,
+        "line_status_counts": {},
+        "bound_at": "2026-12-06T13:34:55+00:00"
+      },
+      {
+        "payment_id": "PAY-C2",
+        "received_cents": 2500,
+        "allocated_cents": 2500,
+        "confirmed_refunded_cents": 0,
+        "line_status_counts": {},
+        "bound_at": "2026-12-06T13:34:55+00:00"
+      }
+    ],
+    "tickets": [
+      {
+        "order_id": "GRC",
+        "session_id": "SRC",
+        "session_status": "active",
+        "measurement_stop": {
+          "stopped": false
+        },
+        "ticket_no": "T-CP",
+        "ticket_amount_cents": 3000,
+        "state": "gate_pending",
+        "refund_allowed": false,
+        "block_code": "REFUND_FLOW_NOT_OPEN",
+        "block_message": "该场次还没有因测厚读数规则进入过待清场，退费流程尚未开放",
+        "gate_check": {
+          "state": "gate_pending",
+          "reason_code": "gate_usage_unclear",
+          "reason": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+          "condition": null,
+          "evidence": {
+            "gate_assignment": {
+              "gate_id": "A"
+            },
+            "gate_view": {
+              "issued": 2,
+              "consumed_known": 0,
+              "outstanding": 2,
+              "deactivated": false,
+              "reclaimed": false,
+              "handed_over": false
+            }
+          }
+        },
+        "evidence": {
+          "gate_assignment": {
+            "gate_id": "A"
+          },
+          "gate_view": {
+            "issued": 2,
+            "consumed_known": 0,
+            "outstanding": 2,
+            "deactivated": false,
+            "reclaimed": false,
+            "handed_over": false
+          }
+        },
+        "allocations": [
+          {
+            "payment_id": "PAY-C1",
+            "amount_cents": 2000
+          },
+          {
+            "payment_id": "PAY-C2",
+            "amount_cents": 1000
+          }
+        ],
+        "refund": null,
+        "events": []
+      },
+      {
+        "order_id": "GRC",
+        "session_id": "SRC",
+        "session_status": "active",
+        "measurement_stop": {
+          "stopped": false
+        },
+        "ticket_no": "T-CR",
+        "ticket_amount_cents": 2000,
+        "state": "refundable",
+        "refund_allowed": false,
+        "block_code": "REFUND_FLOW_NOT_OPEN",
+        "block_message": "该场次还没有因测厚读数规则进入过待清场，退费流程尚未开放",
+        "gate_check": {
+          "state": "refundable",
+          "reason_code": "never_assigned_to_gate",
+          "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+          "condition": "never_assigned",
+          "evidence": {
+            "gate_assignment": null,
+            "gate_view": null
+          }
+        },
+        "evidence": {
+          "gate_assignment": null,
+          "gate_view": null
+        },
+        "allocations": [
+          {
+            "payment_id": "PAY-C1",
+            "amount_cents": 500
+          },
+          {
+            "payment_id": "PAY-C2",
+            "amount_cents": 1500
+          }
+        ],
+        "refund": null,
+        "events": []
+      }
+    ]
+  },
+  "payment_verification": [
+    {
+      "payment_id": "PAY-C1",
+      "received_cents": 2500,
+      "refunded_cents_at_registration": 0,
+      "allocated_cents": 2500
+    },
+    {
+      "payment_id": "PAY-C2",
+      "received_cents": 2500,
+      "refunded_cents_at_registration": 0,
+      "allocated_cents": 2500
+    }
+  ]
+}
+[HTTP 201]
+
+======================================================================
+# 9. Correction RR1 = 125 replaces RR0: C1 out of [90,110], SRC pending
+$ curl -sS -X POST "http://127.0.0.1:50183/api/cycles/RC/readings" -H "X-Request-Id: curl-rc-r1" --data '{"id":"RR1","cell_id":"C1","value_mm":125,"anchor_type":"pass","anchor_pass_id":"PC1","replaces_reading_id":"RR0"}'
+{
+  "reading": {
+    "id": "RR1",
+    "cell_id": "C1",
+    "value_mm": 125,
+    "anchor_type": "pass",
+    "anchor_pass_id": "PC1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": "RR0",
+    "superseded_by": null,
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "request_id": "curl-rc-r1"
+  },
+  "replaced_reading": {
+    "id": "RR0",
+    "cell_id": "C1",
+    "value_mm": 100,
+    "anchor_type": "pass",
+    "anchor_pass_id": "PC1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T13:34:55+00:00",
+    "request_id": "curl-rc-r0"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 2,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 125,
+        "max_mm": 125
+      }
+    }
+  },
+  "sessions": [
+    {
+      "id": "SRC",
+      "cycle_id": "RC",
+      "cell_ids": [
+        "C1"
+      ],
+      "status": "pending_clearance",
+      "opened_at": "2026-12-06T13:34:55+00:00",
+      "opened_request_id": "curl-rc-open",
+      "basis": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 100,
+          "possible_min_mm": 100
+        }
+      ],
+      "pending_reason": {
+        "evaluated_at": "2026-12-06T13:34:55+00:00",
+        "failures": [
+          {
+            "cell_id": "C1",
+            "open_max_mm": 110,
+            "open_min_mm": 90,
+            "possible_max_mm": 125,
+            "possible_min_mm": 125,
+            "reason": "possible_max_above_open_max"
+          }
+        ],
+        "trigger": {
+          "at": "2026-12-06T13:34:55+00:00",
+          "reading_id": "RR1",
+          "replaces_reading_id": "RR0",
+          "request_id": "curl-rc-r1",
+          "type": "reading_replacement"
+        }
+      },
+      "pending_at": "2026-12-06T13:34:55+00:00",
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 1,
+          "event_type": "opened",
+          "at": "2026-12-06T13:34:55+00:00",
+          "request_id": "curl-rc-open",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 110,
+                "open_min_mm": 90,
+                "possible_max_mm": 100,
+                "possible_min_mm": 100
+              }
+            ],
+            "cell_ids": [
+              "C1"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "event_type": "gate_ledger_enabled",
+          "at": "2026-12-06T13:34:55+00:00",
+          "request_id": "curl-rc-open",
+          "detail": {
+            "max_occupancy": 10
+          }
+        },
+        {
+          "id": 3,
+          "event_type": "pending_clearance",
+          "at": "2026-12-06T13:34:55+00:00",
+          "request_id": "curl-rc-r1",
+          "detail": {
+            "evaluated_at": "2026-12-06T13:34:55+00:00",
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 110,
+                "open_min_mm": 90,
+                "possible_max_mm": 125,
+                "possible_min_mm": 125,
+                "reason": "possible_max_above_open_max"
+              }
+            ],
+            "trigger": {
+              "at": "2026-12-06T13:34:55+00:00",
+              "reading_id": "RR1",
+              "replaces_reading_id": "RR0",
+              "request_id": "curl-rc-r1",
+              "type": "reading_replacement"
+            }
+          }
+        },
+        {
+          "id": 4,
+          "event_type": "gate_quota_issuing_stopped",
+          "at": "2026-12-06T13:34:55+00:00",
+          "request_id": "curl-rc-r1",
+          "detail": {
+            "max_occupancy": 10,
+            "note": "已下发额度不自动收回，仍按门岗实际回传交接",
+            "outstanding_total": 2,
+            "reason": "session_pending_clearance",
+            "verified_present": 0
+          }
+        }
+      ]
+    }
+  ],
+  "affected_session_ids": [
+    "SRC"
+  ]
+}
+[HTTP 201]
+
+======================================================================
+# 10. Query T-CP: expected gate_pending with gate A outstanding quota evidence
+$ curl -sS "http://127.0.0.1:50183/api/refund/sessions/SRC/tickets/T-CP"
+{
+  "ticket": {
+    "order_id": "GRC",
+    "session_id": "SRC",
+    "session_status": "pending_clearance",
+    "measurement_stop": {
+      "stopped": true,
+      "at": "2026-12-06T13:34:55+00:00",
+      "request_id": "curl-rc-r1",
+      "trigger": {
+        "at": "2026-12-06T13:34:55+00:00",
+        "reading_id": "RR1",
+        "replaces_reading_id": "RR0",
+        "request_id": "curl-rc-r1",
+        "type": "reading_replacement"
+      },
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 125,
+          "possible_min_mm": 125,
+          "reason": "possible_max_above_open_max"
+        }
+      ]
+    },
+    "ticket_no": "T-CP",
+    "ticket_amount_cents": 3000,
+    "state": "gate_pending",
+    "refund_allowed": false,
+    "block_code": "TICKET_GATE_CONFIRMATION_PENDING",
+    "block_message": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+    "gate_check": {
+      "state": "gate_pending",
+      "reason_code": "gate_usage_unclear",
+      "reason": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+      "condition": null,
+      "evidence": {
+        "gate_assignment": {
+          "gate_id": "A"
+        },
+        "gate_view": {
+          "issued": 2,
+          "consumed_known": 0,
+          "outstanding": 2,
+          "deactivated": false,
+          "reclaimed": false,
+          "handed_over": false
+        }
+      }
+    },
+    "evidence": {
+      "gate_assignment": {
+        "gate_id": "A"
+      },
+      "gate_view": {
+        "issued": 2,
+        "consumed_known": 0,
+        "outstanding": 2,
+        "deactivated": false,
+        "reclaimed": false,
+        "handed_over": false
+      }
+    },
+    "allocations": [
+      {
+        "payment_id": "PAY-C1",
+        "amount_cents": 2000
+      },
+      {
+        "payment_id": "PAY-C2",
+        "amount_cents": 1000
+      }
+    ],
+    "refund": null,
+    "events": []
+  }
+}
+[HTTP 200]
+
+======================================================================
+# 11. Query T-CR: expected refundable, condition never_assigned_to_gate
+$ curl -sS "http://127.0.0.1:50183/api/refund/sessions/SRC/tickets/T-CR"
+{
+  "ticket": {
+    "order_id": "GRC",
+    "session_id": "SRC",
+    "session_status": "pending_clearance",
+    "measurement_stop": {
+      "stopped": true,
+      "at": "2026-12-06T13:34:55+00:00",
+      "request_id": "curl-rc-r1",
+      "trigger": {
+        "at": "2026-12-06T13:34:55+00:00",
+        "reading_id": "RR1",
+        "replaces_reading_id": "RR0",
+        "request_id": "curl-rc-r1",
+        "type": "reading_replacement"
+      },
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 125,
+          "possible_min_mm": 125,
+          "reason": "possible_max_above_open_max"
+        }
+      ]
+    },
+    "ticket_no": "T-CR",
+    "ticket_amount_cents": 2000,
+    "state": "refundable",
+    "refund_allowed": true,
+    "block_code": null,
+    "block_message": null,
+    "gate_check": {
+      "state": "refundable",
+      "reason_code": "never_assigned_to_gate",
+      "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+      "condition": "never_assigned",
+      "evidence": {
+        "gate_assignment": null,
+        "gate_view": null
+      }
+    },
+    "evidence": {
+      "gate_assignment": null,
+      "gate_view": null
+    },
+    "allocations": [
+      {
+        "payment_id": "PAY-C1",
+        "amount_cents": 500
+      },
+      {
+        "payment_id": "PAY-C2",
+        "amount_cents": 1500
+      }
+    ],
+    "refund": null,
+    "events": []
+  }
+}
+[HTTP 200]
+
+======================================================================
+# 12. Refund attempt on T-CP is refused (gate usage not clear)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/orders/GRC/tickets/T-CP/refund" -H "X-Request-Id: curl-rf-cp" --data '{}'
+{
+  "error": {
+    "code": "TICKET_GATE_CONFIRMATION_PENDING",
+    "message": "this ticket's gate usage is not yet clear; wait for the gate records/handover or quota resolution before refunding",
+    "details": {
+      "ticket_no": "T-CP",
+      "gate_check": {
+        "state": "gate_pending",
+        "reason_code": "gate_usage_unclear",
+        "reason": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+        "condition": null,
+        "evidence": {
+          "gate_assignment": {
+            "gate_id": "A"
+          },
+          "gate_view": {
+            "issued": 2,
+            "consumed_known": 0,
+            "outstanding": 2,
+            "deactivated": false,
+            "reclaimed": false,
+            "handed_over": false
+          }
+        }
+      }
+    }
+  }
+}
+[HTTP 409]
+
+----------------------------------------------------------------------
+# [payment-end] 13. Arm PAY-C1: next refund commits but the reply is dropped
+$ curl -sS -X POST "http://127.0.0.1:45993/admin/faults" --data '{"credential":"PAY-C1","mode":"drop_reply","times":1}'
+{
+  "credential": "PAY-C1",
+  "mode": "drop_reply",
+  "remaining": 1
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 14. Arm PAY-C2: next refund is explicitly rejected
+$ curl -sS -X POST "http://127.0.0.1:45993/admin/faults" --data '{"credential":"PAY-C2","mode":"reject","times":1}'
+{
+  "credential": "PAY-C2",
+  "mode": "reject",
+  "remaining": 1
+}
+[HTTP 200]
+
+======================================================================
+# 15. Refund T-CR: two allocation lines -> PAY-C1 unknown, PAY-C2 failed
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/orders/GRC/tickets/T-CR/refund" -H "X-Request-Id: curl-rf-1" --data '{"note":"curl 首次按票退款：一笔丢回复、一笔被拒"}'
+{
+  "order_id": "GRC",
+  "ticket_no": "T-CR",
+  "ticket": {
+    "order_id": "GRC",
+    "session_id": "SRC",
+    "session_status": "pending_clearance",
+    "measurement_stop": {
+      "stopped": true,
+      "at": "2026-12-06T13:34:55+00:00",
+      "request_id": "curl-rc-r1",
+      "trigger": {
+        "at": "2026-12-06T13:34:55+00:00",
+        "reading_id": "RR1",
+        "replaces_reading_id": "RR0",
+        "request_id": "curl-rc-r1",
+        "type": "reading_replacement"
+      },
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 125,
+          "possible_min_mm": 125,
+          "reason": "possible_max_above_open_max"
+        }
+      ]
+    },
+    "ticket_no": "T-CR",
+    "ticket_amount_cents": 2000,
+    "state": "refund_applied",
+    "refund_allowed": true,
+    "block_code": null,
+    "block_message": null,
+    "gate_check": {
+      "state": "refundable",
+      "reason_code": "never_assigned_to_gate",
+      "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+      "condition": "never_assigned",
+      "evidence": {
+        "gate_assignment": null,
+        "gate_view": null
+      }
+    },
+    "evidence": {
+      "gate_assignment": null,
+      "gate_view": null
+    },
+    "allocations": [
+      {
+        "payment_id": "PAY-C1",
+        "amount_cents": 500
+      },
+      {
+        "payment_id": "PAY-C2",
+        "amount_cents": 1500
+      }
+    ],
+    "refund": {
+      "app_id": "RA-2ba0669ec11e48c1",
+      "state": "applied",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "created_request_id": "curl-rf-1",
+      "updated_at": "2026-12-06T13:34:55+00:00",
+      "all_confirmed": false,
+      "totals": {
+        "ticket_amount_cents": 2000,
+        "confirmed_cents": 0,
+        "pending_cents": 0,
+        "unknown_cents": 500,
+        "failed_cents": 1500,
+        "succeeded_lines": 0,
+        "total_lines": 2
+      },
+      "lines": [
+        {
+          "line_id": "RL-18d90bc7737e4ea2",
+          "payment_id": "PAY-C1",
+          "amount_cents": 500,
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C1",
+          "status": "unknown",
+          "confirmed_cents": 0,
+          "attempts": 1,
+          "last_error_code": "PAYMENT_UNREACHABLE",
+          "last_error_message": "payment end is unreachable or the reply was lost: Remote end closed connection without response",
+          "updated_at": "2026-12-06T13:34:55+00:00",
+          "attempt_history": [
+            {
+              "seq": 1,
+              "request_id": "curl-rf-1",
+              "phase": "initiate",
+              "outcome": "transport_error",
+              "http_status": null,
+              "error_code": "PAYMENT_UNREACHABLE",
+              "detail": {
+                "details": {
+                  "base_url": "http://127.0.0.1:50829",
+                  "path": "/payments/PAY-C1/refunds",
+                  "reason": "RemoteDisconnected"
+                },
+                "message": "payment end is unreachable or the reply was lost: Remote end closed connection without response"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            }
+          ]
+        },
+        {
+          "line_id": "RL-cc2b818370a340aa",
+          "payment_id": "PAY-C2",
+          "amount_cents": 1500,
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C2",
+          "status": "failed",
+          "confirmed_cents": 0,
+          "attempts": 1,
+          "last_error_code": "REFUND_DECLINED",
+          "last_error_message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)",
+          "updated_at": "2026-12-06T13:34:55+00:00",
+          "attempt_history": [
+            {
+              "seq": 1,
+              "request_id": "curl-rf-1",
+              "phase": "initiate",
+              "outcome": "rejected",
+              "http_status": 409,
+              "error_code": "REFUND_DECLINED",
+              "detail": {
+                "details": {
+                  "amount_cents": 1500,
+                  "credential": "PAY-C2",
+                  "fault": "reject",
+                  "refund_id": "RF-GRC-T-CR-PAY-C2"
+                },
+                "message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            }
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "id": 2,
+        "event_type": "ticket_refund_applied",
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": "curl-rf-1",
+        "detail": {
+          "allocations": [
+            {
+              "amount_cents": 500,
+              "payment_id": "PAY-C1"
+            },
+            {
+              "amount_cents": 1500,
+              "payment_id": "PAY-C2"
+            }
+          ],
+          "ticket_amount_cents": 2000
+        }
+      }
+    ]
+  },
+  "message": "refund processing finished; per-payment progress is in ticket.refund.lines (pending/unknown/failed/succeeded)"
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 16. Payment-end actuals after step 15: PAY-C1 refunded 500 (reply lost)
+$ curl -sS "http://127.0.0.1:45993/payments/PAY-C1"
+{
+  "credential": "PAY-C1",
+  "received_cents": 2500,
+  "refunded_cents": 500,
+  "remaining_refundable_cents": 2000,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": [
+    {
+      "refund_id": "RF-GRC-T-CR-PAY-C1",
+      "amount_cents": 500,
+      "status": "succeeded",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "settled_at": "2026-12-06T13:34:55+00:00"
+    }
+  ]
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 17. Payment-end actuals: PAY-C2 untouched (explicit rejection)
+$ curl -sS "http://127.0.0.1:45993/payments/PAY-C2"
+{
+  "credential": "PAY-C2",
+  "received_cents": 2500,
+  "refunded_cents": 0,
+  "remaining_refundable_cents": 2500,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": []
+}
+[HTTP 200]
+
+# proxy control: POST down -> {"up": false} [HTTP 200]
+
+======================================================================
+# 18. Link cut: center proxy query to PAY-C1 returns 502 PAYMENT_UNREACHABLE
+$ curl -sS "http://127.0.0.1:50183/api/refund/payments/PAY-C1"
+{
+  "error": {
+    "code": "PAYMENT_UNREACHABLE",
+    "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer",
+    "details": {
+      "base_url": "http://127.0.0.1:50829",
+      "path": "/payments/PAY-C1",
+      "reason": "ConnectionResetError"
+    }
+  }
+}
+[HTTP 502]
+
+======================================================================
+# 19. Reconcile while link down: per-payment errors, nothing guessed
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/reconcile" -H "X-Request-Id: curl-rc-down" --data '{}'
+{
+  "reconciled": [],
+  "still_open": [
+    {
+      "line_id": "RL-18d90bc7737e4ea2",
+      "payment_id": "PAY-C1",
+      "status": "unknown",
+      "reason": "payment_end_unreachable"
+    },
+    {
+      "line_id": "RL-cc2b818370a340aa",
+      "payment_id": "PAY-C2",
+      "status": "failed",
+      "reason": "payment_end_unreachable"
+    }
+  ],
+  "payment_errors": [
+    {
+      "payment_id": "PAY-C1",
+      "code": "PAYMENT_UNREACHABLE",
+      "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+    },
+    {
+      "payment_id": "PAY-C2",
+      "code": "PAYMENT_UNREACHABLE",
+      "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+    }
+  ],
+  "payments_checked": [],
+  "note": "only refund records confirmed at the payment end are counted as refunded; failed lines can be retried via the ticket refund entry"
+}
+[HTTP 200]
+
+# proxy control: POST up -> {"up": true} [HTTP 200]
+
+======================================================================
+# 20. Reconcile after recovery: PAY-C1 confirmed from payment records
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/reconcile" -H "X-Request-Id: curl-rc-up" --data '{}'
+{
+  "reconciled": [
+    {
+      "line_id": "RL-18d90bc7737e4ea2",
+      "payment_id": "PAY-C1",
+      "amount_cents": 500,
+      "payment_refund_id": "RF-GRC-T-CR-PAY-C1",
+      "status": "succeeded",
+      "confirmed_cents": 500,
+      "attempts": 1,
+      "last_error_code": null,
+      "last_error_message": null,
+      "updated_at": "2026-12-06T13:34:55+00:00",
+      "attempt_history": [
+        {
+          "seq": 1,
+          "request_id": "curl-rf-1",
+          "phase": "initiate",
+          "outcome": "transport_error",
+          "http_status": null,
+          "error_code": "PAYMENT_UNREACHABLE",
+          "detail": {
+            "details": {
+              "base_url": "http://127.0.0.1:50829",
+              "path": "/payments/PAY-C1/refunds",
+              "reason": "RemoteDisconnected"
+            },
+            "message": "payment end is unreachable or the reply was lost: Remote end closed connection without response"
+          },
+          "at": "2026-12-06T13:34:55+00:00"
+        },
+        {
+          "seq": 2,
+          "request_id": "curl-rc-down",
+          "phase": "reconcile",
+          "outcome": "transport_error",
+          "http_status": 502,
+          "error_code": "PAYMENT_UNREACHABLE",
+          "detail": {
+            "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+          },
+          "at": "2026-12-06T13:34:55+00:00"
+        },
+        {
+          "seq": 3,
+          "request_id": "curl-rc-up",
+          "phase": "reconcile",
+          "outcome": "confirmed_by_payment_record",
+          "http_status": 200,
+          "error_code": null,
+          "detail": {
+            "payment_refund": {
+              "amount_cents": 500,
+              "created_at": "2026-12-06T13:34:55+00:00",
+              "refund_id": "RF-GRC-T-CR-PAY-C1",
+              "settled_at": "2026-12-06T13:34:55+00:00",
+              "status": "succeeded"
+            }
+          },
+          "at": "2026-12-06T13:34:55+00:00"
+        }
+      ]
+    }
+  ],
+  "still_open": [
+    {
+      "line_id": "RL-cc2b818370a340aa",
+      "payment_id": "PAY-C2",
+      "payment_refund_id": "RF-GRC-T-CR-PAY-C2",
+      "amount_cents": 1500,
+      "status": "failed",
+      "reason": "no_succeeded_refund_record_at_payment_end"
+    }
+  ],
+  "payment_errors": [],
+  "payments_checked": [
+    "PAY-C1",
+    "PAY-C2"
+  ],
+  "note": "only refund records confirmed at the payment end are counted as refunded; failed lines can be retried via the ticket refund entry"
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 21. Clear the PAY-C2 rejection fault
+$ curl -sS -X POST "http://127.0.0.1:45993/admin/faults" --data '{"credential":"PAY-C2","mode":"none"}'
+{
+  "credential": "PAY-C2",
+  "mode": "none",
+  "remaining": 0
+}
+[HTTP 200]
+
+======================================================================
+# 22. Repeat urge on T-CR: retry PAY-C2 -> both lines confirmed
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/orders/GRC/tickets/T-CR/refund" -H "X-Request-Id: curl-rf-2" --data '{"note":"curl 恢复后催办重试"}'
+{
+  "order_id": "GRC",
+  "ticket_no": "T-CR",
+  "ticket": {
+    "order_id": "GRC",
+    "session_id": "SRC",
+    "session_status": "pending_clearance",
+    "measurement_stop": {
+      "stopped": true,
+      "at": "2026-12-06T13:34:55+00:00",
+      "request_id": "curl-rc-r1",
+      "trigger": {
+        "at": "2026-12-06T13:34:55+00:00",
+        "reading_id": "RR1",
+        "replaces_reading_id": "RR0",
+        "request_id": "curl-rc-r1",
+        "type": "reading_replacement"
+      },
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 125,
+          "possible_min_mm": 125,
+          "reason": "possible_max_above_open_max"
+        }
+      ]
+    },
+    "ticket_no": "T-CR",
+    "ticket_amount_cents": 2000,
+    "state": "refund_applied",
+    "refund_allowed": true,
+    "block_code": null,
+    "block_message": null,
+    "gate_check": {
+      "state": "refundable",
+      "reason_code": "never_assigned_to_gate",
+      "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+      "condition": "never_assigned",
+      "evidence": {
+        "gate_assignment": null,
+        "gate_view": null
+      }
+    },
+    "evidence": {
+      "gate_assignment": null,
+      "gate_view": null
+    },
+    "allocations": [
+      {
+        "payment_id": "PAY-C1",
+        "amount_cents": 500
+      },
+      {
+        "payment_id": "PAY-C2",
+        "amount_cents": 1500
+      }
+    ],
+    "refund": {
+      "app_id": "RA-2ba0669ec11e48c1",
+      "state": "completed",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "created_request_id": "curl-rf-1",
+      "updated_at": "2026-12-06T13:34:55+00:00",
+      "all_confirmed": true,
+      "totals": {
+        "ticket_amount_cents": 2000,
+        "confirmed_cents": 2000,
+        "pending_cents": 0,
+        "unknown_cents": 0,
+        "failed_cents": 0,
+        "succeeded_lines": 2,
+        "total_lines": 2
+      },
+      "lines": [
+        {
+          "line_id": "RL-18d90bc7737e4ea2",
+          "payment_id": "PAY-C1",
+          "amount_cents": 500,
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C1",
+          "status": "succeeded",
+          "confirmed_cents": 500,
+          "attempts": 1,
+          "last_error_code": null,
+          "last_error_message": null,
+          "updated_at": "2026-12-06T13:34:55+00:00",
+          "attempt_history": [
+            {
+              "seq": 1,
+              "request_id": "curl-rf-1",
+              "phase": "initiate",
+              "outcome": "transport_error",
+              "http_status": null,
+              "error_code": "PAYMENT_UNREACHABLE",
+              "detail": {
+                "details": {
+                  "base_url": "http://127.0.0.1:50829",
+                  "path": "/payments/PAY-C1/refunds",
+                  "reason": "RemoteDisconnected"
+                },
+                "message": "payment end is unreachable or the reply was lost: Remote end closed connection without response"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            },
+            {
+              "seq": 2,
+              "request_id": "curl-rc-down",
+              "phase": "reconcile",
+              "outcome": "transport_error",
+              "http_status": 502,
+              "error_code": "PAYMENT_UNREACHABLE",
+              "detail": {
+                "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            },
+            {
+              "seq": 3,
+              "request_id": "curl-rc-up",
+              "phase": "reconcile",
+              "outcome": "confirmed_by_payment_record",
+              "http_status": 200,
+              "error_code": null,
+              "detail": {
+                "payment_refund": {
+                  "amount_cents": 500,
+                  "created_at": "2026-12-06T13:34:55+00:00",
+                  "refund_id": "RF-GRC-T-CR-PAY-C1",
+                  "settled_at": "2026-12-06T13:34:55+00:00",
+                  "status": "succeeded"
+                }
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            }
+          ]
+        },
+        {
+          "line_id": "RL-cc2b818370a340aa",
+          "payment_id": "PAY-C2",
+          "amount_cents": 1500,
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C2",
+          "status": "succeeded",
+          "confirmed_cents": 1500,
+          "attempts": 2,
+          "last_error_code": null,
+          "last_error_message": null,
+          "updated_at": "2026-12-06T13:34:55+00:00",
+          "attempt_history": [
+            {
+              "seq": 1,
+              "request_id": "curl-rf-1",
+              "phase": "initiate",
+              "outcome": "rejected",
+              "http_status": 409,
+              "error_code": "REFUND_DECLINED",
+              "detail": {
+                "details": {
+                  "amount_cents": 1500,
+                  "credential": "PAY-C2",
+                  "fault": "reject",
+                  "refund_id": "RF-GRC-T-CR-PAY-C2"
+                },
+                "message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            },
+            {
+              "seq": 2,
+              "request_id": "curl-rc-down",
+              "phase": "reconcile",
+              "outcome": "transport_error",
+              "http_status": 502,
+              "error_code": "PAYMENT_UNREACHABLE",
+              "detail": {
+                "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            },
+            {
+              "seq": 3,
+              "request_id": "curl-rc-up",
+              "phase": "reconcile",
+              "outcome": "instruction_not_found",
+              "http_status": 200,
+              "error_code": null,
+              "detail": {
+                "current_status": "failed",
+                "payment_refund_id": "RF-GRC-T-CR-PAY-C2"
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            },
+            {
+              "seq": 4,
+              "request_id": "curl-rf-2",
+              "phase": "urge",
+              "outcome": "succeeded",
+              "http_status": 200,
+              "error_code": null,
+              "detail": {
+                "payment_response": {
+                  "amount_cents": 1500,
+                  "created_at": "2026-12-06T13:34:55+00:00",
+                  "refund_id": "RF-GRC-T-CR-PAY-C2",
+                  "settled_at": "2026-12-06T13:34:55+00:00",
+                  "status": "succeeded"
+                },
+                "replayed": false
+              },
+              "at": "2026-12-06T13:34:55+00:00"
+            }
+          ]
+        }
+      ]
+    },
+    "events": [
+      {
+        "id": 2,
+        "event_type": "ticket_refund_applied",
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": "curl-rf-1",
+        "detail": {
+          "allocations": [
+            {
+              "amount_cents": 500,
+              "payment_id": "PAY-C1"
+            },
+            {
+              "amount_cents": 1500,
+              "payment_id": "PAY-C2"
+            }
+          ],
+          "ticket_amount_cents": 2000
+        }
+      },
+      {
+        "id": 3,
+        "event_type": "ticket_refund_completed",
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": null,
+        "detail": {
+          "all_lines_confirmed": true
+        }
+      }
+    ]
+  },
+  "message": "refund processing finished; per-payment progress is in ticket.refund.lines (pending/unknown/failed/succeeded)"
+}
+[HTTP 200]
+
+======================================================================
+# 23. Reconcile again: no open lines
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/reconcile" -H "X-Request-Id: curl-rc-final" --data '{}'
+{
+  "reconciled": [],
+  "still_open": [],
+  "payment_errors": [],
+  "payments_checked": [],
+  "note": "only refund records confirmed at the payment end are counted as refunded; failed lines can be retried via the ticket refund entry"
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 24. Final payment-end facts: PAY-C1=500 (1 instruction), PAY-C2=1500 (1)
+$ curl -sS "http://127.0.0.1:45993/payments/PAY-C1"
+{
+  "credential": "PAY-C1",
+  "received_cents": 2500,
+  "refunded_cents": 500,
+  "remaining_refundable_cents": 2000,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": [
+    {
+      "refund_id": "RF-GRC-T-CR-PAY-C1",
+      "amount_cents": 500,
+      "status": "succeeded",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "settled_at": "2026-12-06T13:34:55+00:00"
+    }
+  ]
+}
+[HTTP 200]
+
+----------------------------------------------------------------------
+# [payment-end] 25. Final payment-end facts for PAY-C2
+$ curl -sS "http://127.0.0.1:45993/payments/PAY-C2"
+{
+  "credential": "PAY-C2",
+  "received_cents": 2500,
+  "refunded_cents": 1500,
+  "remaining_refundable_cents": 1000,
+  "note": "",
+  "created_at": "2026-12-06T13:34:55+00:00",
+  "refunds": [
+    {
+      "refund_id": "RF-GRC-T-CR-PAY-C2",
+      "amount_cents": 1500,
+      "status": "succeeded",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "settled_at": "2026-12-06T13:34:55+00:00"
+    }
+  ]
+}
+[HTTP 200]
+
+======================================================================
+# 26. Full refund ledger summary
+$ curl -sS "http://127.0.0.1:50183/api/refund/ledger"
+{
+  "ledger": "ticket-refund",
+  "summary": {
+    "order_count": 1,
+    "ticket_count": 2,
+    "ticket_states": {
+      "used": 0,
+      "gate_pending": 1,
+      "refundable": 0,
+      "refund_applied": 1
+    },
+    "confirmed_refunded_cents": 2000
+  },
+  "orders": [
+    {
+      "id": "GRC",
+      "session_id": "SRC",
+      "session_status": "pending_clearance",
+      "measurement_stop": {
+        "stopped": true,
+        "at": "2026-12-06T13:34:55+00:00",
+        "request_id": "curl-rc-r1",
+        "trigger": {
+          "at": "2026-12-06T13:34:55+00:00",
+          "reading_id": "RR1",
+          "replaces_reading_id": "RR0",
+          "request_id": "curl-rc-r1",
+          "type": "reading_replacement"
+        },
+        "failures": [
+          {
+            "cell_id": "C1",
+            "open_max_mm": 110,
+            "open_min_mm": 90,
+            "possible_max_mm": 125,
+            "possible_min_mm": 125,
+            "reason": "possible_max_above_open_max"
+          }
+        ]
+      },
+      "name": "curl 同一团体两笔合付",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "request_id": "curl-reg-grc",
+      "payload": {
+        "id": "GRC",
+        "name": "curl 同一团体两笔合付",
+        "request_id": "curl-reg-grc",
+        "session_id": "SRC",
+        "tickets": [
+          {
+            "allocations": [
+              {
+                "amount_cents": 2000,
+                "payment_id": "PAY-C1"
+              },
+              {
+                "amount_cents": 1000,
+                "payment_id": "PAY-C2"
+              }
+            ],
+            "ticket_no": "T-CP"
+          },
+          {
+            "allocations": [
+              {
+                "amount_cents": 500,
+                "payment_id": "PAY-C1"
+              },
+              {
+                "amount_cents": 1500,
+                "payment_id": "PAY-C2"
+              }
+            ],
+            "ticket_no": "T-CR"
+          }
+        ]
+      },
+      "payment_bindings": [
+        {
+          "payment_id": "PAY-C1",
+          "received_cents": 2500,
+          "allocated_cents": 2500,
+          "confirmed_refunded_cents": 500,
+          "line_status_counts": {
+            "succeeded": 1
+          },
+          "bound_at": "2026-12-06T13:34:55+00:00"
+        },
+        {
+          "payment_id": "PAY-C2",
+          "received_cents": 2500,
+          "allocated_cents": 2500,
+          "confirmed_refunded_cents": 1500,
+          "line_status_counts": {
+            "succeeded": 1
+          },
+          "bound_at": "2026-12-06T13:34:55+00:00"
+        }
+      ],
+      "tickets": [
+        {
+          "order_id": "GRC",
+          "session_id": "SRC",
+          "session_status": "pending_clearance",
+          "measurement_stop": {
+            "stopped": true,
+            "at": "2026-12-06T13:34:55+00:00",
+            "request_id": "curl-rc-r1",
+            "trigger": {
+              "at": "2026-12-06T13:34:55+00:00",
+              "reading_id": "RR1",
+              "replaces_reading_id": "RR0",
+              "request_id": "curl-rc-r1",
+              "type": "reading_replacement"
+            },
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 110,
+                "open_min_mm": 90,
+                "possible_max_mm": 125,
+                "possible_min_mm": 125,
+                "reason": "possible_max_above_open_max"
+              }
+            ]
+          },
+          "ticket_no": "T-CP",
+          "ticket_amount_cents": 3000,
+          "state": "gate_pending",
+          "refund_allowed": false,
+          "block_code": "TICKET_GATE_CONFIRMATION_PENDING",
+          "block_message": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+          "gate_check": {
+            "state": "gate_pending",
+            "reason_code": "gate_usage_unclear",
+            "reason": "该票分给门岗 A，其已发额度尚有 2 个未被中心核实记录匹配的留位、门岗也未交接完；断网门岗仍可能已离线放行并稍后补报，须等使用情况明了",
+            "condition": null,
+            "evidence": {
+              "gate_assignment": {
+                "gate_id": "A"
+              },
+              "gate_view": {
+                "issued": 2,
+                "consumed_known": 0,
+                "outstanding": 2,
+                "deactivated": false,
+                "reclaimed": false,
+                "handed_over": false
+              }
+            }
+          },
+          "evidence": {
+            "gate_assignment": {
+              "gate_id": "A"
+            },
+            "gate_view": {
+              "issued": 2,
+              "consumed_known": 0,
+              "outstanding": 2,
+              "deactivated": false,
+              "reclaimed": false,
+              "handed_over": false
+            }
+          },
+          "allocations": [
+            {
+              "payment_id": "PAY-C1",
+              "amount_cents": 2000
+            },
+            {
+              "payment_id": "PAY-C2",
+              "amount_cents": 1000
+            }
+          ],
+          "refund": null,
+          "events": []
+        },
+        {
+          "order_id": "GRC",
+          "session_id": "SRC",
+          "session_status": "pending_clearance",
+          "measurement_stop": {
+            "stopped": true,
+            "at": "2026-12-06T13:34:55+00:00",
+            "request_id": "curl-rc-r1",
+            "trigger": {
+              "at": "2026-12-06T13:34:55+00:00",
+              "reading_id": "RR1",
+              "replaces_reading_id": "RR0",
+              "request_id": "curl-rc-r1",
+              "type": "reading_replacement"
+            },
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 110,
+                "open_min_mm": 90,
+                "possible_max_mm": 125,
+                "possible_min_mm": 125,
+                "reason": "possible_max_above_open_max"
+              }
+            ]
+          },
+          "ticket_no": "T-CR",
+          "ticket_amount_cents": 2000,
+          "state": "refund_applied",
+          "refund_allowed": true,
+          "block_code": null,
+          "block_message": null,
+          "gate_check": {
+            "state": "refundable",
+            "reason_code": "never_assigned_to_gate",
+            "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+            "condition": "never_assigned",
+            "evidence": {
+              "gate_assignment": null,
+              "gate_view": null
+            }
+          },
+          "evidence": {
+            "gate_assignment": null,
+            "gate_view": null
+          },
+          "allocations": [
+            {
+              "payment_id": "PAY-C1",
+              "amount_cents": 500
+            },
+            {
+              "payment_id": "PAY-C2",
+              "amount_cents": 1500
+            }
+          ],
+          "refund": {
+            "app_id": "RA-2ba0669ec11e48c1",
+            "state": "completed",
+            "created_at": "2026-12-06T13:34:55+00:00",
+            "created_request_id": "curl-rf-1",
+            "updated_at": "2026-12-06T13:34:55+00:00",
+            "all_confirmed": true,
+            "totals": {
+              "ticket_amount_cents": 2000,
+              "confirmed_cents": 2000,
+              "pending_cents": 0,
+              "unknown_cents": 0,
+              "failed_cents": 0,
+              "succeeded_lines": 2,
+              "total_lines": 2
+            },
+            "lines": [
+              {
+                "line_id": "RL-18d90bc7737e4ea2",
+                "payment_id": "PAY-C1",
+                "amount_cents": 500,
+                "payment_refund_id": "RF-GRC-T-CR-PAY-C1",
+                "status": "succeeded",
+                "confirmed_cents": 500,
+                "attempts": 1,
+                "last_error_code": null,
+                "last_error_message": null,
+                "updated_at": "2026-12-06T13:34:55+00:00",
+                "attempt_history": [
+                  {
+                    "seq": 1,
+                    "request_id": "curl-rf-1",
+                    "phase": "initiate",
+                    "outcome": "transport_error",
+                    "http_status": null,
+                    "error_code": "PAYMENT_UNREACHABLE",
+                    "detail": {
+                      "details": {
+                        "base_url": "http://127.0.0.1:50829",
+                        "path": "/payments/PAY-C1/refunds",
+                        "reason": "RemoteDisconnected"
+                      },
+                      "message": "payment end is unreachable or the reply was lost: Remote end closed connection without response"
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  },
+                  {
+                    "seq": 2,
+                    "request_id": "curl-rc-down",
+                    "phase": "reconcile",
+                    "outcome": "transport_error",
+                    "http_status": 502,
+                    "error_code": "PAYMENT_UNREACHABLE",
+                    "detail": {
+                      "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  },
+                  {
+                    "seq": 3,
+                    "request_id": "curl-rc-up",
+                    "phase": "reconcile",
+                    "outcome": "confirmed_by_payment_record",
+                    "http_status": 200,
+                    "error_code": null,
+                    "detail": {
+                      "payment_refund": {
+                        "amount_cents": 500,
+                        "created_at": "2026-12-06T13:34:55+00:00",
+                        "refund_id": "RF-GRC-T-CR-PAY-C1",
+                        "settled_at": "2026-12-06T13:34:55+00:00",
+                        "status": "succeeded"
+                      }
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  }
+                ]
+              },
+              {
+                "line_id": "RL-cc2b818370a340aa",
+                "payment_id": "PAY-C2",
+                "amount_cents": 1500,
+                "payment_refund_id": "RF-GRC-T-CR-PAY-C2",
+                "status": "succeeded",
+                "confirmed_cents": 1500,
+                "attempts": 2,
+                "last_error_code": null,
+                "last_error_message": null,
+                "updated_at": "2026-12-06T13:34:55+00:00",
+                "attempt_history": [
+                  {
+                    "seq": 1,
+                    "request_id": "curl-rf-1",
+                    "phase": "initiate",
+                    "outcome": "rejected",
+                    "http_status": 409,
+                    "error_code": "REFUND_DECLINED",
+                    "detail": {
+                      "details": {
+                        "amount_cents": 1500,
+                        "credential": "PAY-C2",
+                        "fault": "reject",
+                        "refund_id": "RF-GRC-T-CR-PAY-C2"
+                      },
+                      "message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)"
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  },
+                  {
+                    "seq": 2,
+                    "request_id": "curl-rc-down",
+                    "phase": "reconcile",
+                    "outcome": "transport_error",
+                    "http_status": 502,
+                    "error_code": "PAYMENT_UNREACHABLE",
+                    "detail": {
+                      "message": "payment end is unreachable or the reply was lost: [Errno 104] Connection reset by peer"
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  },
+                  {
+                    "seq": 3,
+                    "request_id": "curl-rc-up",
+                    "phase": "reconcile",
+                    "outcome": "instruction_not_found",
+                    "http_status": 200,
+                    "error_code": null,
+                    "detail": {
+                      "current_status": "failed",
+                      "payment_refund_id": "RF-GRC-T-CR-PAY-C2"
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  },
+                  {
+                    "seq": 4,
+                    "request_id": "curl-rf-2",
+                    "phase": "urge",
+                    "outcome": "succeeded",
+                    "http_status": 200,
+                    "error_code": null,
+                    "detail": {
+                      "payment_response": {
+                        "amount_cents": 1500,
+                        "created_at": "2026-12-06T13:34:55+00:00",
+                        "refund_id": "RF-GRC-T-CR-PAY-C2",
+                        "settled_at": "2026-12-06T13:34:55+00:00",
+                        "status": "succeeded"
+                      },
+                      "replayed": false
+                    },
+                    "at": "2026-12-06T13:34:55+00:00"
+                  }
+                ]
+              }
+            ]
+          },
+          "events": [
+            {
+              "id": 2,
+              "event_type": "ticket_refund_applied",
+              "at": "2026-12-06T13:34:55+00:00",
+              "request_id": "curl-rf-1",
+              "detail": {
+                "allocations": [
+                  {
+                    "amount_cents": 500,
+                    "payment_id": "PAY-C1"
+                  },
+                  {
+                    "amount_cents": 1500,
+                    "payment_id": "PAY-C2"
+                  }
+                ],
+                "ticket_amount_cents": 2000
+              }
+            },
+            {
+              "id": 3,
+              "event_type": "ticket_refund_completed",
+              "at": "2026-12-06T13:34:55+00:00",
+              "request_id": null,
+              "detail": {
+                "all_lines_confirmed": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+[HTTP 200]
+
+======================================================================
+# 27. Resend the original refund request id/body: returns first response (replayed)
+$ curl -sS -X POST "http://127.0.0.1:50183/api/refund/orders/GRC/tickets/T-CR/refund" -H "X-Request-Id: curl-rf-1" --data '{"note":"curl 首次按票退款：一笔丢回复、一笔被拒"}'
+{
+  "message": "refund processing finished; per-payment progress is in ticket.refund.lines (pending/unknown/failed/succeeded)",
+  "order_id": "GRC",
+  "ticket": {
+    "allocations": [
+      {
+        "amount_cents": 500,
+        "payment_id": "PAY-C1"
+      },
+      {
+        "amount_cents": 1500,
+        "payment_id": "PAY-C2"
+      }
+    ],
+    "block_code": null,
+    "block_message": null,
+    "events": [
+      {
+        "at": "2026-12-06T13:34:55+00:00",
+        "detail": {
+          "allocations": [
+            {
+              "amount_cents": 500,
+              "payment_id": "PAY-C1"
+            },
+            {
+              "amount_cents": 1500,
+              "payment_id": "PAY-C2"
+            }
+          ],
+          "ticket_amount_cents": 2000
+        },
+        "event_type": "ticket_refund_applied",
+        "id": 2,
+        "request_id": "curl-rf-1"
+      }
+    ],
+    "evidence": {
+      "gate_assignment": null,
+      "gate_view": null
+    },
+    "gate_check": {
+      "condition": "never_assigned",
+      "evidence": {
+        "gate_assignment": null,
+        "gate_view": null
+      },
+      "reason": "该票从未分给任何门岗，没有任何门岗能凭已下发额度验它进场",
+      "reason_code": "never_assigned_to_gate",
+      "state": "refundable"
+    },
+    "measurement_stop": {
+      "at": "2026-12-06T13:34:55+00:00",
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 110,
+          "open_min_mm": 90,
+          "possible_max_mm": 125,
+          "possible_min_mm": 125,
+          "reason": "possible_max_above_open_max"
+        }
+      ],
+      "request_id": "curl-rc-r1",
+      "stopped": true,
+      "trigger": {
+        "at": "2026-12-06T13:34:55+00:00",
+        "reading_id": "RR1",
+        "replaces_reading_id": "RR0",
+        "request_id": "curl-rc-r1",
+        "type": "reading_replacement"
+      }
+    },
+    "order_id": "GRC",
+    "refund": {
+      "all_confirmed": false,
+      "app_id": "RA-2ba0669ec11e48c1",
+      "created_at": "2026-12-06T13:34:55+00:00",
+      "created_request_id": "curl-rf-1",
+      "lines": [
+        {
+          "amount_cents": 500,
+          "attempt_history": [
+            {
+              "at": "2026-12-06T13:34:55+00:00",
+              "detail": {
+                "details": {
+                  "base_url": "http://127.0.0.1:50829",
+                  "path": "/payments/PAY-C1/refunds",
+                  "reason": "RemoteDisconnected"
+                },
+                "message": "payment end is unreachable or the reply was lost: Remote end closed connection without response"
+              },
+              "error_code": "PAYMENT_UNREACHABLE",
+              "http_status": null,
+              "outcome": "transport_error",
+              "phase": "initiate",
+              "request_id": "curl-rf-1",
+              "seq": 1
+            }
+          ],
+          "attempts": 1,
+          "confirmed_cents": 0,
+          "last_error_code": "PAYMENT_UNREACHABLE",
+          "last_error_message": "payment end is unreachable or the reply was lost: Remote end closed connection without response",
+          "line_id": "RL-18d90bc7737e4ea2",
+          "payment_id": "PAY-C1",
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C1",
+          "status": "unknown",
+          "updated_at": "2026-12-06T13:34:55+00:00"
+        },
+        {
+          "amount_cents": 1500,
+          "attempt_history": [
+            {
+              "at": "2026-12-06T13:34:55+00:00",
+              "detail": {
+                "details": {
+                  "amount_cents": 1500,
+                  "credential": "PAY-C2",
+                  "fault": "reject",
+                  "refund_id": "RF-GRC-T-CR-PAY-C2"
+                },
+                "message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)"
+              },
+              "error_code": "REFUND_DECLINED",
+              "http_status": 409,
+              "outcome": "rejected",
+              "phase": "initiate",
+              "request_id": "curl-rf-1",
+              "seq": 1
+            }
+          ],
+          "attempts": 1,
+          "confirmed_cents": 0,
+          "last_error_code": "REFUND_DECLINED",
+          "last_error_message": "payment end explicitly refused this refund (simulated rejection; the instruction can be retried)",
+          "line_id": "RL-cc2b818370a340aa",
+          "payment_id": "PAY-C2",
+          "payment_refund_id": "RF-GRC-T-CR-PAY-C2",
+          "status": "failed",
+          "updated_at": "2026-12-06T13:34:55+00:00"
+        }
+      ],
+      "state": "applied",
+      "totals": {
+        "confirmed_cents": 0,
+        "failed_cents": 1500,
+        "pending_cents": 0,
+        "succeeded_lines": 0,
+        "ticket_amount_cents": 2000,
+        "total_lines": 2,
+        "unknown_cents": 500
+      },
+      "updated_at": "2026-12-06T13:34:55+00:00"
+    },
+    "refund_allowed": true,
+    "session_id": "SRC",
+    "session_status": "pending_clearance",
+    "state": "refund_applied",
+    "ticket_amount_cents": 2000,
+    "ticket_no": "T-CR"
+  },
+  "ticket_no": "T-CR",
+  "replayed": true
+}
+[HTTP 200]
+
+======================================================================
+# Final verifier (real HTTP against the running stack)
+  VERIFY ✓ T-CR refund_applied and fully confirmed
+  VERIFY ✓ PAY-C1 line confirmed 500 after reconcile
+  VERIFY ✓ PAY-C2 line confirmed 1500 after retry
+  VERIFY ✓ PAY-C2 has 2 attempts (rejected then retried)
+  VERIFY ✓ T-CP remains gate_pending and was never refunded
+  VERIFY ✓ T-CR original allocation snapshot unchanged
+  VERIFY ✓ T-CP original allocation snapshot unchanged
+  VERIFY ✓ payment end PAY-C1: actual refunded=500, exactly one stable instruction
+  VERIFY ✓ payment end PAY-C2: actual refunded=1500, exactly one stable instruction
+  VERIFY ✓ original request id replay returns the first response with replayed=true
+  VERIFY ✓ ledger confirmed total 2000 cents (got 2000)
+
+# curl refund walkthrough verifier passed: 11 checks
+
+======================================================================
+# Refund curl walkthrough finished. Work dir (logs/DBs): /tmp/ice-refund-curl-MUHFlk
+# Key codes: 422/409 validation & gate blocks; 502 during proxy down;
+# 200 refund/reconcile; replay step 27 carries "replayed": true.

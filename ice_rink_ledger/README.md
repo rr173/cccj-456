@@ -1,10 +1,11 @@
-# 社区冰场台账后端（分区养护 + 租鞋预约 + 门岗交接）
+# 社区冰场台账后端（分区养护 + 租鞋预约 + 门岗交接 + 预付票原路退费）
 
-一个只模拟台账的本地 Python HTTP 后端（仅标准库），包含三套共享同一 SQLite 数据库、同一请求号幂等表与同一写事务串行化机制的台账，外加可独立断网运行的门岗进程：
+一个只模拟台账的本地 Python HTTP 后端（仅标准库），包含四套共享同一 SQLite 数据库、同一请求号幂等表与同一写事务串行化机制的台账，外加可独立断网运行的门岗进程与独立持久库的模拟支付端：
 
 1. **分区养护台账**：用整数毫米登记格厚与开放闭区间，枚举刮冰机趟长的所有可能情况，约束迟到/订正读数，计算每格当前可能厚度区间，并管理“开放场次 → 待清场 → 实际清场”的状态（见下文第 1–6 节）。
 2. **租鞋预约台账**：每双鞋有唯一编号、尺码、款式与可用/停用状态；团体预约给出整数时刻的半开时段 `[start, end)` 与每位成员可接受的“尺码+款式”组合；值班员单向推进整数台账时钟（初始 0），系统按原受理顺序贪心保留整组订单（承诺 / 待调剂），支持整组逐人实际领鞋、逐双归还与修理、逾期鞋冻结、取消/失效、重算恢复，以及为新单重排尚未领鞋订单的拟分配（见下文第 7–13 节）。
 3. **门岗交接台账**：开场时可启用门岗台账并登记同时在场人数上限；中心给各门岗下发进场额度与可验票号；门岗是独立进程、各用各的持久存储，断网时凭已收到的额度放行/登记离场并出具纸面凭条，网络恢复后分批回传；中心核对同一凭条的进、离场记录后才周转名额，等所有曾获额度的门岗交接完、已核实进场全部结清，值班员才能通过原清场入口确认实际清场并把冰面交还养护（见下文第 14–20 节）。
+4. **预付票原路退费台账**：冰场因测厚停场后，售票处按票为没进过场的预付票办理原路退费。开放期间可登记团体已付款订单（场次+票号+每张票由哪些原付款承担及各多少分），每笔原付款在独立支付进程有唯一凭据与实收、只能绑一张订单、分摊合计恰好等于实收、一场次同一票号只售一次；按门岗台账把票分为已使用/仍待门岗确认/可退/已申请退款并给出依据；退款按登记分摊向各原付款逐笔发起，支付端独立持久库、稳定退款号严格一次，可复现明确拒绝、暂时断开、已退款但回复丢失，中心区分待确认/明确失败/已退款并提供对账与催办（见下文第 21–27 节）。
 
 - 语言：Python 3.11（仅标准库；无需 pip 安装依赖）
 - 存储：SQLite（WAL，文件持久化，重启后继续办理实际占用和待调剂订单）
@@ -93,6 +94,34 @@ python3 -I tests/test_ledger.py
 - `examples/rental_curl_walkthrough.txt`：Shell + curl 租鞋剧本的完整摘要输出
 
 租鞋剧情的三个规定展示点与精确数字见[第 8 节](#8-租鞋示例剧情三个规定展示点)。
+
+### 预付票退费台账的可复现示例（第四部分）
+
+```bash
+cd /workspace/ice_rink_ledger
+
+# 自动起中心 + 模拟支付端 + 两条可开关链路代理 + 一个门岗进程，
+# 跑题目规定剧情（75 项检查，含 8 线程并发与中心/支付双重启）
+python3 -I examples/refund_demo.py
+
+# 保留全部进程与数据目录，便于手工 curl 查看
+python3 -I examples/refund_demo.py --keep
+
+# 纯 curl 剧本（自建临时中心/支付端/代理与临时库，结束自动清理；
+# 末尾内嵌 Python 校验 11 项资金不变量）
+bash examples/refund_curl_walkthrough.sh
+
+# 退费规则离线测试（10 个用例：登记校验、四态/三条件、丢回复对账、
+# 拒绝重试、并发严格一次、中心重启，以及真实 payment.py 子进程故障/重启）
+python3 -I tests/test_refund.py
+```
+
+本次验证保存的完整输出：
+
+- `examples/refund_demo_transcript.txt`：Python 端到端退费演示（75 项检查全过）
+- `examples/refund_curl_walkthrough.txt`：Shell + curl 退费剧本完整输出（11 项校验）
+
+退费剧情的规定展示点（同一团体一张票因断网门岗可能补报而暂不能退、另一张票两笔原付款先后退回且一笔丢回复、恢复后按支付记录核对、分摊不变）见[第 22 节](#22-概念状态机与规定展示点)。
 
 ### 养护台账示例剧情如何对应题目三个展示点
 
@@ -356,17 +385,20 @@ curl -sS -X POST http://127.0.0.1:8080/api/sessions/S1/clear \
 
 ```text
 ice_rink_ledger/
-├── run.sh                         # 启动脚本（同时启用养护、租鞋、门岗三套台账）
-├── server.py                      # stdlib HTTP 路由与 JSON 错误处理（三套 API）
+├── run.sh                         # 启动中心后端（养护+租鞋+门岗+退费四套台账；PAYMENT_URL 指向支付端）
+├── run_payment.sh                 # 启动独立模拟支付端 payment.py（默认 127.0.0.1:8090，data/payment.db）
+├── server.py                      # stdlib HTTP 路由与 JSON 错误处理（四套 API）
 ├── service.py                     # 养护台账业务用例、幂等、事务、场次状态联动
 ├── solver.py                      # 养护：完整情况枚举、非负检查、区间与开放判定
 ├── rental.py                      # 租鞋：schema、预约取舍/重算、领还/修理/时钟、幂等
 ├── rental_solver.py               # 租鞋：带时间区间的整组鞋分配 CSP 精确求解（MRV 回溯）
 ├── gate_ledger.py                 # 门岗（中心侧）：schema、额度下发、回传核对、交接与清场联动
 ├── gate.py                        # 门岗进程：独立持久存储，断网放行/离场/封存，恢复后分批回传
-├── proxy.py                       # 可开关 TCP 代理：真实断开/恢复门岗到中心的链路
+├── payment.py                     # 模拟支付端进程：独立持久库、原付款/退款指令幂等、拒绝/丢回复故障脚本
+├── refund.py                      # 退费（中心侧）：订单登记与分摊校验、票态判定、退款编排、对账、HTTP 支付客户端
+├── proxy.py                       # 可开关 TCP 代理：真实断开/恢复门岗或支付端到中心的链路
 ├── storage.py                     # SQLite schema、连接、序列化和读取模型
-├── data/                          # 运行时 SQLite 数据库（默认 ledger.db）
+├── data/                          # 运行时 SQLite 数据库（默认 ledger.db / payment.db，均 gitignore）
 ├── examples/
 │   ├── demo.py                    # 养护自动端到端 HTTP 演示（含重启/并发）
 │   ├── curl_walkthrough.sh        # 养护可复现 curl 剧本
@@ -377,11 +409,16 @@ ice_rink_ledger/
 │   ├── rental_demo_transcript.txt # 本次租鞋 demo 输出（130 项检查）
 │   ├── rental_curl_walkthrough.txt# 本次租鞋 curl 剧本输出
 │   ├── gate_demo.py               # 门岗交接自动端到端演示（三展示点+断网/重启/幂等）
-│   └── gate_demo_transcript.txt   # 本次门岗 demo 输出（46 项检查）
+│   ├── gate_demo_transcript.txt   # 本次门岗 demo 输出（46 项检查）
+│   ├── refund_demo.py             # 退费自动端到端演示（规定剧情+故障+并发+双重启，75 项检查）
+│   ├── refund_curl_walkthrough.sh # 退费纯 curl 剧本（自建栈+11 项资金校验）
+│   ├── refund_demo_transcript.txt # 本次退费 demo 输出（75 项检查）
+│   └── refund_curl_walkthrough.txt # 本次退费 curl 剧本输出
 └── tests/
     ├── test_ledger.py             # 养护原子拒绝、替换链、限制、幂等、重启等测试
-    ├── test_rental.py             # 租鞋取舍贪心、三剧情、领还门禁、幂等、重启、并发
-    └── test_gate_ledger.py        # 门岗容量不变量、挂起/结清、去重/拒收、封存回收、清场联动
+    ├── test_rental.py            # 租鞋取舍贪心、三剧情、领还门禁、幂等、重启、并发
+    ├── test_gate_ledger.py      # 门岗容量不变量、挂起/结清、去重/拒收、封存回收、清场联动
+    └── test_refund.py            # 退费登记校验、四态三条件、丢回复对账、拒绝重试、并发一次、真实支付进程
 ```
 
 本服务面向本地值班台模拟，不包含登录鉴权；默认只绑定回环地址。若改为 `--host 0.0.0.0` 暴露到网络，应先置于可信内网或反向代理鉴权之后。
@@ -656,7 +693,7 @@ curl -sS "$BASE/api/rental/ledger"
 
 ```text
                  ┌──────────────┐
-  值班员/票务实务 │   中心台账服务   │  server.py（养护+租鞋+门岗三套台账，同一数据库）
+  值班员/票务实务 │   中心台账服务   │  server.py（养护+租鞋+门岗+退费四套台账，同一数据库）
                  └──────▲───────┘
             可开关链路   │（proxy.py，断开后门岗得到真实连接错误）
         ┌───────────────┴───────────────┐
@@ -669,7 +706,7 @@ curl -sS "$BASE/api/rental/ledger"
 ```bash
 cd /workspace/ice_rink_ledger
 
-# 1) 中心（三套台账同库同服务）
+# 1) 中心（四套台账同库同服务；退费还需另起 payment.py，见第四部分）
 python3 -I server.py --host 127.0.0.1 --port 8080 --db data/ledger.db
 
 # 2) 两条可开关链路（门岗的 --center 指向代理而非中心直连）
@@ -795,3 +832,239 @@ python3 -I tests/test_gate_ledger.py      # 门岗规则离线测试（9 个用�
 - 中心侧门岗台账与养护/租鞋共用同一 `Database`：每个写操作在一个 `BEGIN IMMEDIATE` 事务内完成“幂等检查 → 校验 → 写入 → 联动（停发事件/回收/交接完成事件）→ 保存幂等结果”，进程内 `RLock` 串行化。
 - 门岗进程使用自有 SQLite（WAL）与进程内锁；放行/离场/封存都是“先持久登记，再返回结果”，重启后已消耗/已封存额度不可重用。
 - 清场联动检查（`assert_clearable_tx`）在 `clear_session` 的同一事务内执行，因此与回传核对、停发硬门禁、养护趟 `OCCUPIED_CELL` 检查天然一致；未启用门岗台账的场次不经过该检查，沿用原规则。
+
+---
+
+# 第四部分：预付票原路退费台账
+
+冰场因测厚停场后，售票处要为“没进过场的预付票”按票办理原路退费。一张团体单可能用两笔原付款合付，有的票已经用过、有的门岗记录还未回传。第四套台账（中心侧 `refund.py`）与独立模拟支付端（`payment.py`，自有 SQLite）把“售票登记 → 按票核门岗使用情况 → 按分摊向各原付款退款 → 对账/催办”完整落到现有 HTTP 后端与同一数据库、同一请求号幂等机制中；门岗仍按第三部分原方式验票，**不需要为旧场次或未预付的票补录订单**。
+
+## 21. 拓扑与启动方式
+
+```text
+                 ┌──────────────┐
+  售票处 curl/演示 │   中心台账服务   │  server.py（养护+租鞋+门岗+退费，同一 SQLite）
+                 └──────▲───────┘
+            HTTP（可经 proxy.py 断链）
+                        │
+                 ┌──────┴───────┐
+                 │ 模拟支付端进程  │  payment.py，独立 SQLite（原付款/退款指令/故障脚本）
+                 └──────────────┘
+```
+
+手工启动（两个进程，默认回环端口）：
+
+```bash
+cd /workspace/ice_rink_ledger
+
+# 终端 1：独立支付端（持久库 data/payment.db，默认 127.0.0.1:8090）
+./run_payment.sh
+# 等价：python3 -I payment.py --host 127.0.0.1 --port 8090 --db data/payment.db
+
+# 终端 2：中心后端（run.sh 默认 PAYMENT_URL=http://127.0.0.1:8090）
+./run.sh
+# 等价：python3 -I server.py --port 8080 --db data/ledger.db \
+#         --payment-url http://127.0.0.1:8090
+```
+
+要真实复现“暂时断开”中心→支付端链路，在中间加一条可开关代理，并让中心指向代理：
+
+```bash
+python3 -I proxy.py --listen 9010 --target 127.0.0.1:8090 --control 9110
+PAYMENT_URL=http://127.0.0.1:9010 ./run.sh
+curl -sS -X POST http://127.0.0.1:9110/down   # 断链：中心得到真实连接错误
+curl -sS -X POST http://127.0.0.1:9110/up      # 恢复
+```
+
+一键可复跑示例会自动拉起“中心 + 支付端 + 支付链路代理 + 门岗 A + 门岗链路代理”全部进程（临时目录/端口，跑完清理）：
+
+```bash
+python3 -I examples/refund_demo.py            # 75 项检查
+bash examples/refund_curl_walkthrough.sh      # 纯 curl 剧本 + 11 项资金校验
+python3 -I tests/test_refund.py               # 10 个离线/子进程用例
+```
+
+## 22. 概念、状态机与规定展示点
+
+### 22.1 登记对象
+
+- **已付款团体订单 `refund_orders`**：在**启用门岗台账且场次仍 `active`（开放期间）**登记；指定 `session_id` 与一组票号。场次一旦因读数规则转 `pending_clearance`，登记入口关闭（`409 REFUND_ORDER_REGISTRATION_CLOSED`）。
+- **票 `refund_order_tickets`**：`(session_id, ticket_no)` 唯一 —— 一个场次的同一票号只可售一次；记录票额（票内分摊之和，正整数分）。
+- **分摊 `refund_order_allocations`**：每张票由哪些 `payment_id`（原付款凭据）承担、各多少 `amount_cents`（正整数分）；登记后只读，退款/对账/重启都不修改。
+- **原付款绑定 `refund_payment_bindings`**：每笔原付款在支付端有唯一凭据与实收 `received_cents`；登记时中心实时查询支付端核对，且一个 `payment_id` 只能绑定一张订单（`409 PAYMENT_ALREADY_BOUND`）。订单内把该付款在所有票上的分摊相加，必须**恰好等于**支付端实收，否则整单 `422 ALLOCATION_SUM_MISMATCH` 回滚。
+
+### 22.2 票的四种查询状态（`GET /api/refund/...`）
+
+| 状态 | 含义 | 判定依据 |
+|---|---|---|
+| `used` 已使用 | 中心已有该票的**核实进场记录** `gate_entries`（任何 status：`present`/`settled`） | 门岗回传的进场记录；后来登记离场不改变结论 |
+| `gate_pending` 仍待门岗确认 | 尚未核实进场，且不满足下列任一可退条件 | 票已分给某门岗，而该门岗仍有未被核实记录匹配的已发额度留位、未交接完；断网门岗可能已离线放行并补报 |
+| `refundable` 可退 | 尚未核实进场，且满足三条件之一（见 24） | `gate_check.condition` 标明 `never_assigned` / `handover_settled` / `quota_fully_consumed` |
+| `refund_applied` 已申请退款 | 已生成退款申请 `ticket_refund_apps` 与分摊行 | 票对象内嵌 `refund` 进度 |
+
+票视图同时给出 `refund_allowed`、`block_code`（`REFUND_FLOW_NOT_OPEN` / `TICKET_ALREADY_USED` / `TICKET_GATE_CONFIRMATION_PENDING`）、`gate_check`（原因码+中文原因）、`evidence`（核实进场凭条、门岗归属与 `issued/consumed_known/outstanding/reclaimed` 视图、测厚停场事件触发信息）与退费事件流，即“查看依据”。
+
+### 22.3 退款行状态（每笔原付款的实际退回进度）
+
+一张票的每条分摊对应一条 `refund_lines` 行，带稳定支付退款号 `payment_refund_id = RF-<order_id>-<ticket_no>-<payment_id>`：
+
+```text
+pending 未发起
+   │ 发起/催办调用支付端
+   ├── 同步 2xx（或同号重放成功）──────────────► succeeded（confirmed_cents=应退）
+   ├── 支付端明确 4xx 拒绝（REFUND_DECLINED…）──► failed（明确失败；故障解除后可同号重试）
+   └── 断网/超时/连接被挂断/回复丢失 ───────────► unknown（待确认；钱可能已退）
+
+unknown ──对账在支付端找到该 refund_id 的成功记录──► succeeded
+unknown/failed ──重复催办（同一稳定号）──────────► 支付端幂等：已成功则回放原结果
+```
+
+- 只有 `succeeded` 行的 `confirmed_cents` 计入中心“已退”（`ledger.summary.confirmed_refunded_cents` 与订单 `payment_bindings.confirmed_refunded_cents`）。
+- 每次调用/对账都写 `refund_line_attempts`（序号、中心 request_id、阶段 `initiate/urge/reconcile`、结果 `succeeded/replayed/rejected/transport_error/confirmed_by_payment_record/instruction_not_found/...`、HTTP 状态、错误码与明细），票视图的 `refund.lines[].attempt_history` 可查全过程。
+- 一张票全部行 `succeeded` 后申请 `state=completed` 并写 `ticket_refund_completed` 事件；不同票可在不同时间办理，无须等全场清完。
+
+### 22.4 规定展示点（`examples/refund_demo.py`，75 项检查）
+
+固定剧情 `GRP-G1`（3 笔原付款、4 张票，单位分）：
+
+| 原付款 | 支付端实收 | 承担的票与分摊 |
+|---|---:|---|
+| `PAY-G1-1` | 5200 | T-G1-U 3000；T-G1-D 1200；T-G1-R 1000 |
+| `PAY-G1-2` | 3800 | T-G1-D 1800；T-G1-R 2000 |
+| `PAY-G1-3` | 3000 | T-G1-X 3000 |
+
+1. **T-G1-U 暂不能退**：先把门岗 A 的 3 额度/票号 `[T-G1-D,T-G1-U,T-G1-X]` 下发并同步；T-G1-D 在线放行并回传（→ 已使用）；断开 A 的链路后离线放行 T-G1-U（凭条已持久在门岗本地）。中心只见 A `issued=3, consumed_known=1, outstanding=2`、未回收 → T-G1-U = `gate_pending`，退款返回 `409 TICKET_GATE_CONFIRMATION_PENDING`。
+2. **测厚停场**：订正读数 `R-CORR` 把 C1 约束到 125mm（开放区间 [90,110]），S1 经原读数规则转 `pending_clearance`（`pending_clearance` 事件即退费资格依据）；此后 T-G1-R（从未分给门岗）可退。
+3. **两笔原付款先后退回且一笔丢回复**：对 T-G1-R 发起退款，PAY-G1-1 的 1000 分命中支付端 `drop_reply`（已落账后挂断）→ 中心行 `unknown`；PAY-G1-2 的 2000 分命中 `reject` → 行 `failed`。直接查支付端可见 PAY-G1-1 `refunded_cents=1000` 且有一条 `succeeded` 退款指令 `RF-GRP-G1-T-G1-R-PAY-G1-1`，PAY-G1-2 未动账。
+4. **断链与恢复对账**：把中心→支付端的代理 `down`，代查返回 `502 PAYMENT_UNREACHABLE`，对账响应逐笔报 `payment_errors` 且不改状态；代理 `up` 后对账从支付端持久记录确认 PAY-G1-1；清除拒绝故障后重复催办，PAY-G1-2 重试成功（`attempts=2`），T-G1-R 全部确认。
+5. **门岗补报与清场后仍可退**：恢复门岗链路，T-G1-U 进场补报 → 状态变 `used`（退款再被 `TICKET_ALREADY_USED` 拒绝）；两张凭条离场结清、A 封存（2 条记录，哈希齐全）回收；原清场入口确认 S1 `cleared`；T-G1-X（分给 A 但从未放行）凭“门岗交接结清”变 `refundable` 并完成退款。
+6. **并发/重启/不变量**：8 线程并发催办 T-G1-X，支付端稳定号只有一条成功指令、实退恰 3000；重启中心与支付端（同一库）后票态分布 `used=2 / refund_applied=2`、中心确认已退 6000 分、三张票分摊快照逐字不变、支付端实际退回 1000/2000/3000 持久；用首次 request_id `rf-r-tr-1` 重送仍取回含 `unknown/failed` 的首次响应（`replayed:true`）。
+
+等价纯 curl 剧本见 `examples/refund_curl_walkthrough.sh`（紧凑两票版本，末尾 11 项 HTTP 校验），完整输出见 `examples/refund_demo_transcript.txt` 与 `examples/refund_curl_walkthrough.txt`。
+
+## 23. 订单登记规则与 HTTP 示例
+
+`POST /api/refund/orders`（必须带 `request_id`，幂等语义同第 3.5 节）：
+
+```bash
+curl -sS -X POST http://127.0.0.1:8080/api/refund/orders \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rf-reg-grp1' \
+  --data '{
+    "id": "GRP-G1",
+    "session_id": "S1",
+    "name": "同一团体的两笔合付",
+    "tickets": [
+      {"ticket_no": "T-G1-U", "allocations": [
+        {"payment_id": "PAY-G1-1", "amount_cents": 3000}]},
+      {"ticket_no": "T-G1-D", "allocations": [
+        {"payment_id": "PAY-G1-1", "amount_cents": 1200},
+        {"payment_id": "PAY-G1-2", "amount_cents": 1800}]},
+      {"ticket_no": "T-G1-R", "allocations": [
+        {"payment_id": "PAY-G1-1", "amount_cents": 1000},
+        {"payment_id": "PAY-G1-2", "amount_cents": 2000}]}
+    ]
+  }'
+# -> 201 {"order": {...每张票状态/分摊/退款进度...},
+#         "payment_verification":[{"payment_id":"PAY-G1-1","received_cents":5200,...}, ...]}
+```
+
+校验顺序与拒绝码：JSON/字段/正整数分校验（`400 VALIDATION_ERROR`）→ 场次存在（`404 SESSION_NOT_FOUND`）→ 场次启用门岗台账（`409 GATE_LEDGER_NOT_ENABLED`）→ 场次 `active`（`409 REFUND_ORDER_REGISTRATION_CLOSED`）→ 订单 ID 唯一（`409 REFUND_ORDER_EXISTS`）→ 票号/分摊格式与单内重复 → 逐笔支付端核对（凭据不存在 `404 PAYMENT_NOT_FOUND`；合计不等 `422 ALLOCATION_SUM_MISMATCH`；已绑订单 `409 PAYMENT_ALREADY_BOUND`）→ 场次票号唯一（`409 TICKET_ALREADY_SOLD`）。所有校验失败整事务回滚，不写订单/绑定/幂等成功记录；修正后可用新请求号重新提交。
+
+## 24. 按票资格判定（三条可退条件）
+
+发起退款与票查询都在同一判定函数 `evaluate_ticket_gate` 中读取第三部分门岗表（`gate_entries / gate_tickets / gate_grants / gate_marks`），与回传核对、额度回收共用同一套视图：
+
+1. **已核实进场 → `used`**：`gate_entries` 中存在 `(session_id, ticket_no)` 记录即不可退，无论其状态是 `present` 还是 `settled`（已离场）。
+2. **从未分给任何门岗 → 可退**（`condition=never_assigned`）：`gate_tickets` 无该票记录；门岗只能验已下发给自己的票，故不存在补报进场的可能。
+3. **所属门岗已结清入场交接 → 可退**（`condition=handover_settled`）：该票所属门岗 `gate_marks.reclaimed=1`（封存单到达且封存数量/哈希与中心收到的进场记录齐全一致）；封存集合即该门岗全部本地进场，其中没有此票即未放行。
+4. **该门岗全部已发额度都已由核实进场记录用完 → 可退**（`condition=quota_fully_consumed`）：门岗视图 `consumed_known >= issued`（中心 `gate_entries` 计数 ≥ 累计下发额度）；所有额度槽位都对应核实的其他票，此票不在其中，门岗本地也不可能再为它放行。
+5. **其余 → `gate_pending`**：典型是票属于一个仍有 `outstanding = issued - consumed_known` 留位且未回收的门岗（断网门岗可能已离线放行、记录未回传）。
+
+流程级门禁：只有场次存在 `pending_clearance` 事件（该事件仅由读数失格导致的状态翻转写入，清场后仍保留）才允许发起退款；`active` 场次返回 `409 REFUND_FLOW_NOT_OPEN`；`pending_clearance` 与 `cleared` 均可办理（演示在确认清场后才退 T-G1-X）。门岗台账未启用的场次不能登记退费订单，也不进入本流程；旧场次、未预付票照常由门岗原方式验票，无需补录。
+
+## 25. 退款执行、支付端幂等与故障复现
+
+### 25.1 中心退款/催办/对账
+
+- `POST /api/refund/orders/{order_id}/tickets/{ticket_no}/refund`：首次调用在一个写事务内完成“幂等检查 → 场次/资格复核 → 建申请与固定行 → 逐行调用支付端 → 逐行落状态/尝试 → 保存幂等结果”；申请已存在时同一入口即**重复催办/继续办理**：只处理未 `succeeded` 的行（`failed` 重新发起、`unknown` 重新调用由支付端幂等回放/结算、`pending` 发起），已成功行跳过。同一票另有进程内票级 `RLock` 串行化并发办理；资金严格一次最终由支付端稳定号保证。
+- `POST /api/refund/reconcile`（可带 `{"order_id":...,"ticket_no":...,"payment_id":...}` 过滤）：对所有未结清行按原付款查询支付端 `GET /payments/{credential}`，用 `refund_id` 精确匹配成功指令并把行确认为 `succeeded`（`confirmed_by_payment_record`）；支付端不可达时逐笔记入 `payment_errors` 与对账尝试，不臆造结果；金额不符记 `RECONCILE_AMOUNT_MISMATCH`。连接恢复后“对账”或再次调用退款入口“继续办理”均可结清。
+- `GET /api/refund/payments/{payment_id}`：中心代查支付端，直接返回该凭据的实收/累计实退/全部退款指令；支付端不可达时 `502 PAYMENT_UNREACHABLE`。
+
+### 25.2 支付端进程（`payment.py`）
+
+独立 HTTP 服务 + 独立 SQLite（WAL），与中心库互不相干，重启后原付款、退款指令与故障脚本都在：
+
+| 方法/路径 | 用途 |
+|---|---|
+| `GET /healthz` | 健康检查 |
+| `POST /admin/payments` | 登记原付款 `{"credential":"PAY-G1-1","received_cents":5200,"note":"..."}`；凭据唯一（重复 `409 PAYMENT_EXISTS`），实收为正整数分 |
+| `GET /payments` / `GET /payments/{credential}` | 列出/查询原付款：`received_cents`、`refunded_cents`、`remaining_refundable_cents`、`refunds[]`（每条成功指令的 `refund_id/amount_cents/settled_at`） |
+| `POST /payments/{credential}/refunds` | 退款指令 `{"refund_id":"RF-...","amount_cents":1000}`；按 `refund_id` 幂等 |
+| `POST /admin/faults` | 故障脚本 `{"credential":...,"mode":"reject"|"drop_reply"|"none","times":1..100}`（持久化剩余次数） |
+| `GET /admin/faults` | 查看故障脚本 |
+
+三类情形的复现方式与语义：
+
+- **明确拒绝**：对某凭据设置 `mode=reject,times=1` 后下一笔退款返回 `409 REFUND_DECLINED`；支付端**不写退款指令、不增加 `refunded_cents`**（仅写 `refund_attempts` 审计），因此中心把行置 `failed`，故障解除后用**同一稳定 `refund_id`** 重试即可成功——“明确失败的部分可重试”。
+- **已退款但回复丢失**：`mode=drop_reply` 时支付端在同一把进程锁内完成“插入 `refund_instructions`（主键 refund_id）+ 累加 `payments.refunded_cents`”并提交，随后不发送任何 HTTP 响应直接 `shutdown/close` TCP；中心客户端得到 `RemoteDisconnected/连接重置`，行置 `unknown`。此时查支付端能看到钱已退；对账（或同号催办的幂等回放）即可确认。
+- **暂时断开**：用 `proxy.py` 串在中心与支付端之间，`POST <control>/down` 后代理立即挂断新连接，中心得到真实连接错误（`PAYMENT_UNREACHABLE`/502）；该调用通常到不了支付端，`/up` 后对账/催办继续。演示 `refund_demo.py` 与 curl 剧本都实际操作该代理。
+
+资金不变量在支付端强制：`refund_id` 主键唯一（同号同凭据同金额重放返回原结果并标 `replayed:true`；同号不同内容 `409 IDEMPOTENCY_CONFLICT`）；锁内检查 `refunded_cents + amount <= received_cents`，超限 `409 REFUND_EXCEEDS_RECEIVED`；明确拒绝不占用退款号。中心侧登记时的“分摊合计=实收 + 一付款一订单 + 稳定号按分摊行生成”进一步保证每笔应退金额在并发、超时、两端重启后只退一次。
+
+## 26. 退费 HTTP API 一览
+
+所有 mutation 均需 `request_id`（JSON 字段或 `X-Request-Id` 头，≤128 字符），沿用共享 `idempotency_keys`：同号同方法同路径同内容返回首次状态码与响应体并加 `"replayed": true`；同号不同内容 `409 IDEMPOTENCY_CONFLICT`；成功结果持久化，`GET /api/requests/{request_id}` 同样可查。
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/api/refund/ledger` | 完整退费台账：订单、票四态、依据、分摊、退款行/尝试、绑定与汇总 |
+| GET | `/api/refund/orders/{order_id}` | 单个团体订单详情（含全部票视图） |
+| GET | `/api/refund/tickets/{ticket_no}[?session_id=...]` | 按票号查票（跨场次同号且未给 session 时 `409 TICKET_NUMBER_AMBIGUOUS`） |
+| GET | `/api/refund/sessions/{session_id}/tickets/{ticket_no}` | 场次+票号精确查票 |
+| GET | `/api/refund/orders/{order_id}/tickets/{ticket_no}` | 订单内查票 |
+| GET | `/api/refund/payments/{payment_id}` | 中心代查支付端原付款实际退款 |
+| POST | `/api/refund/orders` | 开放期间登记已付款团体订单 |
+| POST | `/api/refund/orders/{order_id}/tickets/{ticket_no}/refund` | 按票发起退款/重复催办（body 可带 `note`） |
+| POST | `/api/refund/reconcile` | 从支付端记录对账并确认待核行（可带过滤） |
+
+常见错误码：
+
+| HTTP | code | 触发条件 |
+|---:|---|---|
+| 400 | `VALIDATION_ERROR` / `INVALID_JSON` / `REQUEST_ID_REQUIRED` / `PAYLOAD_TOO_LARGE` | 字段、正整数分、JSON、请求号、体大小 |
+| 404 | `SESSION_NOT_FOUND` / `REFUND_ORDER_NOT_FOUND` / `REFUND_TICKET_NOT_FOUND` / `PAYMENT_NOT_FOUND` | 资源或支付凭据不存在 |
+| 409 | `IDEMPOTENCY_CONFLICT` | 请求号用于不同内容 |
+| 409 | `GATE_LEDGER_NOT_ENABLED` | 场次未启用门岗台账却登记退费订单 |
+| 409 | `REFUND_ORDER_REGISTRATION_CLOSED` | 场次非 active（已待清场/清场）才登记 |
+| 409 | `REFUND_ORDER_EXISTS` / `PAYMENT_ALREADY_BOUND` / `TICKET_ALREADY_SOLD` | 订单/原付款/票号唯一约束冲突 |
+| 409 | `TICKET_NUMBER_AMBIGUOUS` | 票号跨多场次且未指定 session |
+| 409 | `REFUND_FLOW_NOT_OPEN` | 场次从未因测厚进入待清场 |
+| 409 | `TICKET_ALREADY_USED` | 票已有核实进场记录（含已离场） |
+| 409 | `TICKET_GATE_CONFIRMATION_PENDING` | 门岗使用情况未明（响应 details 附门岗依据） |
+| 422 | `ALLOCATION_SUM_MISMATCH` | 某原付款分摊合计不等于支付端实收 |
+| 502 | `PAYMENT_UNREACHABLE` | 中心到支付端断网/超时/回复丢失 |
+| 409（支付端） | `REFUND_DECLINED` / `REFUND_EXCEEDS_RECEIVED` / `PAYMENT_EXISTS` | 模拟明确拒绝 / 累计退款超实收 / 凭据重复 |
+
+查询示例（购票后售票处日常）：
+
+```bash
+BASE=http://127.0.0.1:8080
+curl -sS "$BASE/api/refund/ledger" | python3 -m json.tool      # 全部票态与退款进度
+curl -sS "$BASE/api/refund/sessions/S1/tickets/T-G1-U"        # 单票依据
+curl -sS "$BASE/api/refund/payments/PAY-G1-1"                 # 支付端实际退回
+# 发起/催办（可换不同 request_id 反复调用；同一票的资金号不变）
+curl -sS -X POST "$BASE/api/refund/orders/GRP-G1/tickets/T-G1-R/refund" \
+  -H 'Content-Type: application/json' -H 'X-Request-Id: rf-r-tr-2' --data '{"note":"催办"}'
+# 恢复后对账
+curl -sS -X POST "$BASE/api/refund/reconcile" \
+  -H 'Content-Type: application/json' -H 'X-Request-Id: rf-rec-up' --data '{}'
+```
+
+## 27. 并发、事务、重启与测试
+
+- 中心退费表与既有四套表同在 `data/ledger.db`（WAL），写操作走共享 `Database.write_tx`（进程内 `RLock` + `BEGIN IMMEDIATE` + `busy_timeout`）与共享 `idempotency_keys`；退款编排把支付调用放在事务内按行执行，单行支付失败被捕获并落为行状态/尝试，不影响其他行，整次办理的票视图与幂等结果在同一事务提交。
+- 票级 `RLock` 让同一票的并发 HTTP 办理串行化；不同票仍由数据库写锁串行化提交，等价于某个串行顺序。`examples/refund_demo.py` 步骤 8 的 8 线程并发与 `tests/test_refund.py::test_concurrent_urges_one_refund_each`（含 8 线程同请求号）验证“恰好一条支付指令、一笔金额”。
+- 崩溃/重启语义：若中心在支付调用后、事务提交前崩溃，中心状态整体回滚而支付端可能已结算；重试时确定性 `payment_refund_id` 在支付端命中成功指令回放或由对账确认，不会重复动钱。演示步骤 9 与 `test_center_restart_keeps_progress_and_allocations` 重建服务/重开同一库验证进度与分摊；`RealPaymentProcessTests` 真实启停 `payment.py` 同一持久库验证退款指令、余额、故障脚本与重放持久。
+- 测试：`python3 -I tests/test_refund.py`（10 用例，全部通过）；既有 `tests/test_ledger.py`（6）、`tests/test_gate_ledger.py`（9）、`tests/test_rental.py`（10）与三个 `examples/*_demo.py` / curl 剧本均保持通过。
+- 规模边界沿用本地值班台模拟定位：单次订单 ≤100 张票、每张票分摊 ≤20 笔、请求体 ≤1 MB、ID 规则与既有接口一致；支付客户端超时 6 秒（`server.py --payment-url` 由 `RefundService` 使用），故障与断网在本地进程/代理下即时复现。
