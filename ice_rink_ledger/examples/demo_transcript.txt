@@ -1,0 +1,845 @@
+==============================================================================
+Ice-rink ledger HTTP demonstration
+Base URL: http://127.0.0.1:37077
+Cycle: DEMO
+==============================================================================
+
+--- [01] Register cycle and operator-defined open intervals
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-create-cycle' \
+  --data '{"id": "DEMO", "name": "社区冰场 · 分区养护演示", "cells": [{"id": "C1", "initial_mm": 100, "open_min_mm": 102, "open_max_mm": 118}, {"id": "C2", "initial_mm": 100, "open_min_mm": 90, "open_max_mm": 110}, {"id": "C3", "initial_mm": 100, "open_min_mm": 90, "open_max_mm": 110}, {"id": "C4", "initial_mm": 100, "open_min_mm": 60, "open_max_mm": 80}], "edges": [["C1", "C2"], ["C2", "C3"], ["C3", "C4"]], "request_id": "demo-create-cycle"}'
+-> HTTP 201
+{
+  "cycle": {
+    "id": "DEMO",
+    "name": "社区冰场 · 分区养护演示",
+    "created_at": "2026-12-06T04:39:50+00:00",
+    "edges": [
+      [
+        "C1",
+        "C2"
+      ],
+      [
+        "C2",
+        "C3"
+      ],
+      [
+        "C3",
+        "C4"
+      ]
+    ],
+    "cells": [
+      {
+        "id": "C1",
+        "position": 0,
+        "initial_mm": 100,
+        "open_min_mm": 102,
+        "open_max_mm": 118
+      },
+      {
+        "id": "C2",
+        "position": 1,
+        "initial_mm": 100,
+        "open_min_mm": 90,
+        "open_max_mm": 110
+      },
+      {
+        "id": "C3",
+        "position": 2,
+        "initial_mm": 100,
+        "open_min_mm": 90,
+        "open_max_mm": 110
+      },
+      {
+        "id": "C4",
+        "position": 3,
+        "initial_mm": 100,
+        "open_min_mm": 60,
+        "open_max_mm": 80
+      }
+    ],
+    "passes": [],
+    "readings": [],
+    "sessions": []
+  }
+}
+  ✓ Register cycle and operator-defined open intervals returned HTTP 201
+  ✓ cycle created
+
+--- [02] Pass P1: ambiguous stop prefix, reaches shared C3 only at length 3
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p1' \
+  --data '{"id": "P1", "route": ["C1", "C2", "C3"], "delta_mm": 10, "possible_lengths": [0, 1, 2, 3], "request_id": "demo-p1"}'
+-> HTTP 201
+  ✓ Pass P1: ambiguous stop prefix, reaches shared C3 only at length 3 returned HTTP 201
+  ✓ P1 registered
+  ✓ P1 leaves C1 possible range [100,110]
+
+--- [03] Pass P2: shares C3 with P1 and may be empty or reach C3
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p2' \
+  --data '{"id": "P2", "route": ["C3", "C4"], "delta_mm": 10, "possible_lengths": [0, 1], "request_id": "demo-p2"}'
+-> HTTP 201
+  ✓ Pass P2: shares C3 with P1 and may be empty or reach C3 returned HTTP 201
+  ✓ P2 registered
+  ✓ C1 still broad before the late reading
+  ✓ shared C3 can reach 120
+
+--- [04] Pass P3: exact negative change demonstrates thickness decreases
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p3' \
+  --data '{"id": "P3", "route": ["C4"], "delta_mm": -30, "length": 1, "request_id": "demo-p3"}'
+-> HTTP 201
+  ✓ Pass P3: exact negative change demonstrates thickness decreases returned HTTP 201
+  ✓ P3 registered
+  ✓ C4 becomes exactly 70 mm
+
+--- [05] Opening C1 before late reading is rejected: min 100 < open_min 102
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/sessions' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-open-before' \
+  --data '{"id": "S1-ATTEMPT-BEFORE", "cell_ids": ["C1"], "request_id": "demo-open-before"}'
+-> HTTP 422
+  ✓ Opening C1 before late reading is rejected: min 100 < open_min 102 returned HTTP 422
+  ✓ baseline opening rejected
+
+--- [06] Late reading R-LATE at C3 sampled after P1 but reported after later passes
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/readings' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-late-reading' \
+  --data '{"id": "R-LATE-P1C3", "cell_id": "C3", "value_mm": 110, "anchor_type": "pass", "anchor_pass_id": "P1", "request_id": "demo-late-reading"}'
+-> HTTP 201
+  ✓ Late reading R-LATE at C3 sampled after P1 but reported after later passes returned HTTP 201
+  ✓ late reading accepted
+  ✓ late reading forces P1 length 3 and narrows C1 to 110
+  ✓ C1 now satisfies operator interval [102,118]
+
+--- [07] Open session S1 on C1 using the thickness range relied upon
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/sessions' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-open-s1' \
+  --data '{"id": "S1-C1", "cell_ids": ["C1"], "note": "C1 开放场次", "request_id": "demo-open-s1"}'
+-> HTTP 201
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T04:39:50+00:00",
+    "opened_request_id": "demo-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 2,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 120
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+  ✓ Open session S1 on C1 using the thickness range relied upon returned HTTP 201
+  ✓ S1 opened
+  ✓ S1 is active
+  ✓ opening basis records [110,110] and interval [102,118]
+  ✓ same request number + same content replays S1
+  ✓ replay is marked
+  ✓ same request number with changed content rejected
+
+--- [08] Reading at the same shared point C3 after P2 explains cumulative P1+P2 effects
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/readings' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-shared-reading' \
+  --data '{"id": "R-SHARED-P2C3", "cell_id": "C3", "value_mm": 110, "anchor": {"type": "pass", "pass_id": "P2"}, "request_id": "demo-shared-reading"}'
+-> HTTP 201
+  ✓ Reading at the same shared point C3 after P2 explains cumulative P1+P2 effects returned HTTP 201
+  ✓ shared-point reading accepted
+  ✓ two readings resolve shared C3 to 110
+  ✓ exactly one complete scenario remains
+
+--- [09] Correction #1 replaces R-LATE (original retained); it loosens P1 length
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/readings' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-correct-1' \
+  --data '{"id": "R-CORRECT-P1C3-1", "cell_id": "C3", "value_mm": 100, "anchor_type": "pass", "anchor_pass_id": "P1", "replaces_reading_id": "R-LATE-P1C3", "request_id": "demo-correct-1"}'
+-> HTTP 201
+{
+  "reading": {
+    "id": "R-CORRECT-P1C3-1",
+    "cell_id": "C3",
+    "value_mm": 100,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": "R-LATE-P1C3",
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:50+00:00",
+    "request_id": "demo-correct-1"
+  },
+  "replaced_reading": {
+    "id": "R-LATE-P1C3",
+    "cell_id": "C3",
+    "value_mm": 110,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:50+00:00",
+    "request_id": "demo-late-reading"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 3,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  },
+  "sessions": [
+    {
+      "id": "S1-C1",
+      "cycle_id": "DEMO",
+      "cell_ids": [
+        "C1"
+      ],
+      "status": "pending_clearance",
+      "opened_at": "2026-12-06T04:39:50+00:00",
+      "opened_request_id": "demo-open-s1",
+      "basis": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 110
+        }
+      ],
+      "pending_reason": {
+        "evaluated_at": "2026-12-06T04:39:50+00:00",
+        "failures": [
+          {
+            "cell_id": "C1",
+            "open_max_mm": 118,
+            "open_min_mm": 102,
+            "possible_max_mm": 110,
+            "possible_min_mm": 100,
+            "reason": "possible_min_below_open_min"
+          }
+        ],
+        "trigger": {
+          "at": "2026-12-06T04:39:50+00:00",
+          "reading_id": "R-CORRECT-P1C3-1",
+          "replaces_reading_id": "R-LATE-P1C3",
+          "request_id": "demo-correct-1",
+          "type": "reading_replacement"
+        }
+      },
+      "pending_at": "2026-12-06T04:39:50+00:00",
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 1,
+          "event_type": "opened",
+          "at": "2026-12-06T04:39:50+00:00",
+          "request_id": "demo-open-s1",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 110
+              }
+            ],
+            "cell_ids": [
+              "C1"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "event_type": "pending_clearance",
+          "at": "2026-12-06T04:39:50+00:00",
+          "request_id": "demo-correct-1",
+          "detail": {
+            "evaluated_at": "2026-12-06T04:39:50+00:00",
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 100,
+                "reason": "possible_min_below_open_min"
+              }
+            ],
+            "trigger": {
+              "at": "2026-12-06T04:39:50+00:00",
+              "reading_id": "R-CORRECT-P1C3-1",
+              "replaces_reading_id": "R-LATE-P1C3",
+              "request_id": "demo-correct-1",
+              "type": "reading_replacement"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "affected_session_ids": [
+    "S1-C1"
+  ]
+}
+  ✓ Correction #1 replaces R-LATE (original retained); it loosens P1 length returned HTTP 201
+  ✓ correction accepted atomically
+  ✓ correction restores C1 possible range [100,110]
+  ✓ S1 enters pending_clearance in the same submission
+  ✓ pending reason records C1 min 100 below open min 102
+  ✓ original reading is returned as replaced but retained
+
+--- [10] New maintenance pass over pending C1 is refused before clearance
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p4-blocked' \
+  --data '{"id": "P4-BLOCKED", "route": ["C1", "C2"], "delta_mm": 5, "possible_lengths": [0, 1, 2], "request_id": "demo-p4-blocked"}'
+-> HTTP 409
+{
+  "error": {
+    "code": "OCCUPIED_CELL",
+    "message": "new pass may not enter a cell belonging to a session not yet cleared",
+    "details": {
+      "possible_prefix_cells": [
+        "C1",
+        "C2"
+      ],
+      "conflicting_sessions": [
+        {
+          "session_id": "S1-C1",
+          "status": "pending_clearance",
+          "occupied_cells": [
+            "C1"
+          ]
+        }
+      ]
+    }
+  }
+}
+  ✓ New maintenance pass over pending C1 is refused before clearance returned HTTP 409
+  ✓ blocked by occupied-cell rule
+  ✓ error names S1-C1
+
+--- [11] Disjoint C4 area is opened normally while S1-C1 is pending
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/sessions' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-open-c4-disjoint' \
+  --data '{"id": "S3-C4-DISJOINT", "cell_ids": ["C4"], "request_id": "demo-open-c4-disjoint"}'
+-> HTTP 201
+  ✓ Disjoint C4 area is opened normally while S1-C1 is pending returned HTTP 201
+  ✓ disjoint C4 opening accepted
+  ✓ C4 session is active with stored basis 70 mm
+
+--- [12] Correction #2 restores C1 qualification, but clearance has not happened
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/readings' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-correct-2' \
+  --data '{"id": "R-CORRECT-P1C3-2", "cell_id": "C3", "value_mm": 110, "anchor_type": "pass", "anchor_pass_id": "P1", "replaces_reading_id": "R-CORRECT-P1C3-1", "request_id": "demo-correct-2"}'
+-> HTTP 201
+  ✓ Correction #2 restores C1 qualification, but clearance has not happened returned HTTP 201
+  ✓ second correction accepted
+  ✓ C1 is qualified again
+  ✓ S1 remains pending after qualification recovers
+  ✓ qualification restoration is audited
+
+--- [13] Opening another C1 session before clearance is refused
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/sessions' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-open-before-clear' \
+  --data '{"id": "S2-ATTEMPT", "cell_ids": ["C1"], "request_id": "demo-open-before-clear"}'
+-> HTTP 409
+  ✓ Opening another C1 session before clearance is refused returned HTTP 409
+  ✓ reopen blocked by uncleared S1
+
+--- [14] Even with qualification restored, a maintenance pass over C1 is refused
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p4-blocked-2' \
+  --data '{"id": "P4-BLOCKED-2", "route": ["C1"], "delta_mm": 5, "length": 1, "request_id": "demo-p4-blocked-2"}'
+-> HTTP 409
+  ✓ Even with qualification restored, a maintenance pass over C1 is refused returned HTTP 409
+  ✓ maintenance remains blocked until actual clearance
+
+--- [15] Confirm actual clearance of S1-C1
+curl -sS -X POST 'http://127.0.0.1:37077/api/sessions/S1-C1/clear' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-clear-s1' \
+  --data '{"note": "值班员确认 C1 区域人员已撤离、实际清场完成", "request_id": "demo-clear-s1"}'
+-> HTTP 200
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "cleared",
+    "opened_at": "2026-12-06T04:39:50+00:00",
+    "opened_request_id": "demo-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": {
+      "evaluated_at": "2026-12-06T04:39:50+00:00",
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 100,
+          "reason": "possible_min_below_open_min"
+        }
+      ],
+      "trigger": {
+        "at": "2026-12-06T04:39:50+00:00",
+        "reading_id": "R-CORRECT-P1C3-1",
+        "replaces_reading_id": "R-LATE-P1C3",
+        "request_id": "demo-correct-1",
+        "type": "reading_replacement"
+      }
+    },
+    "pending_at": "2026-12-06T04:39:50+00:00",
+    "cleared_at": "2026-12-06T04:39:50+00:00",
+    "clear_request_id": "demo-clear-s1",
+    "clear_note": "值班员确认 C1 区域人员已撤离、实际清场完成",
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "event_type": "pending_clearance",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-correct-1",
+        "detail": {
+          "evaluated_at": "2026-12-06T04:39:50+00:00",
+          "failures": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 100,
+              "reason": "possible_min_below_open_min"
+            }
+          ],
+          "trigger": {
+            "at": "2026-12-06T04:39:50+00:00",
+            "reading_id": "R-CORRECT-P1C3-1",
+            "replaces_reading_id": "R-LATE-P1C3",
+            "request_id": "demo-correct-1",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "event_type": "qualification_restored",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-correct-2",
+        "detail": {
+          "note": "qualification is restored; clearance is still required",
+          "ranges": {
+            "C1": {
+              "cell_id": "C1",
+              "max_mm": 110,
+              "min_mm": 110
+            }
+          },
+          "trigger": {
+            "at": "2026-12-06T04:39:50+00:00",
+            "reading_id": "R-CORRECT-P1C3-2",
+            "replaces_reading_id": "R-CORRECT-P1C3-1",
+            "request_id": "demo-correct-2",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 5,
+        "event_type": "clearance_confirmed",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-clear-s1",
+        "detail": {
+          "note": "值班员确认 C1 区域人员已撤离、实际清场完成",
+          "previous_status": "pending_clearance"
+        }
+      }
+    ]
+  },
+  "changed": true
+}
+  ✓ Confirm actual clearance of S1-C1 returned HTTP 200
+  ✓ S1 cleared
+  ✓ status cleared
+  ✓ clearance replay returns same result
+  ✓ clearance replay marked
+
+--- [16] After clearance, register maintenance P4 over C1/C2
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/passes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-p4-after-clear' \
+  --data '{"id": "P4-MAINTAIN", "route": ["C1", "C2"], "delta_mm": 5, "length": 2, "request_id": "demo-p4-after-clear"}'
+-> HTTP 201
+  ✓ After clearance, register maintenance P4 over C1/C2 returned HTTP 201
+  ✓ P4 maintenance registered after clearance
+  ✓ P4 raises C1 from 110 to 115
+
+--- [17] Open a new session S2 on C1 only after clearance and new maintenance
+curl -sS -X POST 'http://127.0.0.1:37077/api/cycles/DEMO/sessions' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: demo-open-s2' \
+  --data '{"id": "S2-C1-REOPEN", "cell_ids": ["C1"], "request_id": "demo-open-s2"}'
+-> HTTP 201
+{
+  "session": {
+    "id": "S2-C1-REOPEN",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T04:39:50+00:00",
+    "opened_request_id": "demo-open-s2",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 115,
+        "possible_min_mm": 115
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 6,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-open-s2",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 115,
+              "possible_min_mm": 115
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+  ✓ Open a new session S2 on C1 only after clearance and new maintenance returned HTTP 201
+  ✓ new session S2 opened
+  ✓ S2 basis uses post-maintenance range 115
+
+--- [18] Query S1 history: opening basis, pending reason and events
+curl -sS -X GET 'http://127.0.0.1:37077/api/sessions/S1-C1' \
+  -H 'Content-Type: application/json'
+-> HTTP 200
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "cleared",
+    "opened_at": "2026-12-06T04:39:50+00:00",
+    "opened_request_id": "demo-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": {
+      "evaluated_at": "2026-12-06T04:39:50+00:00",
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 100,
+          "reason": "possible_min_below_open_min"
+        }
+      ],
+      "trigger": {
+        "at": "2026-12-06T04:39:50+00:00",
+        "reading_id": "R-CORRECT-P1C3-1",
+        "replaces_reading_id": "R-LATE-P1C3",
+        "request_id": "demo-correct-1",
+        "type": "reading_replacement"
+      }
+    },
+    "pending_at": "2026-12-06T04:39:50+00:00",
+    "cleared_at": "2026-12-06T04:39:50+00:00",
+    "clear_request_id": "demo-clear-s1",
+    "clear_note": "值班员确认 C1 区域人员已撤离、实际清场完成",
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "event_type": "pending_clearance",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-correct-1",
+        "detail": {
+          "evaluated_at": "2026-12-06T04:39:50+00:00",
+          "failures": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 100,
+              "reason": "possible_min_below_open_min"
+            }
+          ],
+          "trigger": {
+            "at": "2026-12-06T04:39:50+00:00",
+            "reading_id": "R-CORRECT-P1C3-1",
+            "replaces_reading_id": "R-LATE-P1C3",
+            "request_id": "demo-correct-1",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "event_type": "qualification_restored",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-correct-2",
+        "detail": {
+          "note": "qualification is restored; clearance is still required",
+          "ranges": {
+            "C1": {
+              "cell_id": "C1",
+              "max_mm": 110,
+              "min_mm": 110
+            }
+          },
+          "trigger": {
+            "at": "2026-12-06T04:39:50+00:00",
+            "reading_id": "R-CORRECT-P1C3-2",
+            "replaces_reading_id": "R-CORRECT-P1C3-1",
+            "request_id": "demo-correct-2",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 5,
+        "event_type": "clearance_confirmed",
+        "at": "2026-12-06T04:39:50+00:00",
+        "request_id": "demo-clear-s1",
+        "detail": {
+          "note": "值班员确认 C1 区域人员已撤离、实际清场完成",
+          "previous_status": "pending_clearance"
+        }
+      }
+    ]
+  }
+}
+  ✓ Query S1 history: opening basis, pending reason and events returned HTTP 200
+  ✓ S1 query shows cleared
+  ✓ S1 retains pending reason
+  ✓ S1 retains full event history
+
+==============================================================================
+Restart check: stop server and reopen the same SQLite database
+==============================================================================
+  ✓ cycle survives restart
+  ✓ session states survive restart (including disjoint C4)
+  ✓ four passes survive restart
+
+==============================================================================
+Concurrency check: simultaneous opens and clearance
+==============================================================================
+  ✓ concurrency cycle created
+  ✓ eight concurrent opens: exactly one succeeds
+  ✓ eight concurrent clear confirmations: exactly one transition
+  ✓ eight concurrent pass registrations all commit
+  ✓ concurrent passes receive unique ordered seq
+  ✓ eight concurrent late/initial readings all commit
+  ✓ concurrent corrections to one active reading: one wins, seven reject
+
+==============================================================================
+ALL DEMO CHECKS PASSED
+==============================================================================

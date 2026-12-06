@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local SQLite ledgers and WAL/SHM sidecars
+data/*.db
+data/*.db-wal
+data/*.db-shm
+*.db-journal
+
+# Editor/OS files
+.DS_Store

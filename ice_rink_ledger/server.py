@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Local JSON HTTP backend for the community ice-rink maintenance ledger.
+
+Standard library only. Example:
+    python3 server.py --host 127.0.0.1 --port 8080 \
+        --db /workspace/ice_rink_ledger/data/ledger.db
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+# ``python -I`` implies -P and does not put this script's directory on sys.path.
+PROJECT_DIR = Path(__file__).resolve().parent
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+from service import LedgerService  # noqa: E402
+from solver import LedgerError  # noqa: E402
+
+MAX_BODY_BYTES = 1_000_000
+
+
+class IceLedgerHandler(BaseHTTPRequestHandler):
+    service: LedgerService | None = None
+
+    server_version = "IceRinkLedger/1.0"
+
+    def log_message(self, fmt: str, *args: object) -> None:
+        sys.stderr.write(f"[ice-ledger] {self.address_string()} - {fmt % args}\n")
+
+    def send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Request-Id, Idempotency-Key")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_error_payload(self, error: LedgerError) -> None:
+        self.send_json(
+            error.status,
+            {
+                "error": {
+                    "code": error.code,
+                    "message": error.message,
+                    "details": error.details,
+                }
+            },
+        )
+
+    def read_json_body(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            raise LedgerError("VALIDATION_ERROR", "invalid Content-Length header", status=400)
+        if length < 0:
+            raise LedgerError("VALIDATION_ERROR", "invalid Content-Length header", status=400)
+        if length > MAX_BODY_BYTES:
+            raise LedgerError(
+                "PAYLOAD_TOO_LARGE", f"request body exceeds {MAX_BODY_BYTES} bytes", status=413
+            )
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise LedgerError("INVALID_JSON", f"request body is not valid JSON: {exc}", status=400)
+        if not isinstance(value, dict):
+            raise LedgerError("VALIDATION_ERROR", "JSON request body must be an object", status=400)
+        return value
+
+    def request_id_from(self, body: dict) -> str:
+        request_id = body.get("request_id")
+        if not request_id:
+            request_id = self.headers.get("X-Request-Id") or self.headers.get("Idempotency-Key")
+        if not isinstance(request_id, str) or not request_id.strip():
+            raise LedgerError(
+                "REQUEST_ID_REQUIRED",
+                "every mutating request must include a unique request_id (JSON field or "
+                "X-Request-Id header)",
+                status=400,
+            )
+        request_id = request_id.strip()
+        if len(request_id) > 128:
+            raise LedgerError("VALIDATION_ERROR", "request_id must be at most 128 characters", status=400)
+        body["request_id"] = request_id
+        return request_id
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Request-Id, Idempotency-Key")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.end_headers()
+
+    def do_GET(self) -> None:  # noqa: N802
+        try:
+            assert self.service is not None
+            path = urlparse(self.path).path.rstrip("/") or "/"
+            parts = [part for part in path.split("/") if part]
+
+            if path == "/healthz":
+                self.send_json(200, {"ok": True, "service": "ice-rink-ledger"})
+                return
+
+            if parts == ["api", "cycles"]:
+                result = self.service.list_cycles()
+            elif len(parts) == 3 and parts[0] == "api" and parts[1] == "cycles":
+                result = self.service.get_cycle(parts[2])
+            elif len(parts) == 4 and parts[0] == "api" and parts[1] == "cycles" and parts[3] == "thickness":
+                result = self.service.thickness(parts[2])
+            elif len(parts) == 4 and parts[0] == "api" and parts[1] == "cycles" and parts[3] == "sessions":
+                result = self.service.list_sessions(parts[2])
+            elif len(parts) == 3 and parts[0] == "api" and parts[1] == "sessions":
+                result = self.service.get_session(parts[2])
+            elif len(parts) == 3 and parts[0] == "api" and parts[1] == "requests":
+                result = self.service.get_idempotent_request(parts[2])
+            else:
+                raise LedgerError("NOT_FOUND", f"unknown GET path {path!r}", status=404)
+
+            self.send_json(result.status, result.body)
+        except LedgerError as exc:
+            self.send_error_payload(exc)
+        except Exception:  # pragma: no cover - defensive server boundary
+            traceback.print_exc()
+            self.send_json(
+                500,
+                {"error": {"code": "INTERNAL_ERROR", "message": "internal server error"}},
+            )
+
+    def do_POST(self) -> None:  # noqa: N802
+        try:
+            assert self.service is not None
+            path = urlparse(self.path).path.rstrip("/") or "/"
+            parts = [part for part in path.split("/") if part]
+            body = self.read_json_body()
+            request_id = self.request_id_from(body)
+
+            if parts == ["api", "cycles"]:
+                result = self.service.create_cycle(request_id, body)
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "cycles"
+                and parts[3] == "passes"
+            ):
+                result = self.service.register_pass(parts[2], request_id, body)
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "cycles"
+                and parts[3] == "readings"
+            ):
+                result = self.service.submit_reading(parts[2], request_id, body)
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "cycles"
+                and parts[3] == "sessions"
+            ):
+                result = self.service.open_session(parts[2], request_id, body)
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "sessions"
+                and parts[3] == "clear"
+            ):
+                result = self.service.clear_session(parts[2], request_id, body)
+            else:
+                raise LedgerError("NOT_FOUND", f"unknown POST path {path!r}", status=404)
+
+            response_body = dict(result.body)
+            if result.replayed:
+                response_body["replayed"] = True
+            self.send_json(result.status, response_body)
+        except LedgerError as exc:
+            self.send_error_payload(exc)
+        except Exception:  # pragma: no cover - defensive server boundary
+            traceback.print_exc()
+            self.send_json(
+                500,
+                {"error": {"code": "INTERNAL_ERROR", "message": "internal server error"}},
+            )
+
+
+def main() -> int:
+    import argparse
+
+    default_db = Path(__file__).resolve().parent / "data" / "ledger.db"
+    parser = argparse.ArgumentParser(description="Ice-rink maintenance ledger HTTP backend")
+    parser.add_argument("--host", default="127.0.0.1", help="bind host (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8080, help="bind port (default: 8080)")
+    parser.add_argument(
+        "--db",
+        default=str(default_db),
+        help="SQLite database path (default: <project>/data/ledger.db)",
+    )
+    args = parser.parse_args()
+
+    service = LedgerService(args.db)
+    IceLedgerHandler.service = service
+    httpd = ThreadingHTTPServer((args.host, args.port), IceLedgerHandler)
+    httpd.daemon_threads = True
+
+    print(
+        f"Ice-rink ledger listening on http://{args.host}:{args.port} "
+        f"(db={args.db})",
+        flush=True,
+    )
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nshutting down", flush=True)
+    finally:
+        httpd.server_close()
+        service.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

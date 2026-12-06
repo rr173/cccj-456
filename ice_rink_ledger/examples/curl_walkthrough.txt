@@ -1,0 +1,1559 @@
+Temporary work directory: /tmp/ice-rink-curl-Ndie0L
+Server log: /tmp/ice-rink-curl-Ndie0L/server.log
+
+======================================================================
+# 1. Register one cycle with four cells and operator-chosen mm intervals
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-create-cycle" \
+    --data {"id":"DEMO","name":"curl walkthrough","cells":[{"id":"C1","initial_mm":100,"open_min_mm":102,"open_max_mm":118},{"id":"C2","initial_mm":100,"open_min_mm":90,"open_max_mm":110},{"id":"C3","initial_mm":100,"open_min_mm":90,"open_max_mm":110},{"id":"C4","initial_mm":100,"open_min_mm":60,"open_max_mm":80}],"edges":[["C1","C2"],["C2","C3"],["C3","C4"]]}
+{
+  "cycle": {
+    "id": "DEMO",
+    "name": "curl walkthrough",
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "edges": [
+      [
+        "C1",
+        "C2"
+      ],
+      [
+        "C2",
+        "C3"
+      ],
+      [
+        "C3",
+        "C4"
+      ]
+    ],
+    "cells": [
+      {
+        "id": "C1",
+        "position": 0,
+        "initial_mm": 100,
+        "open_min_mm": 102,
+        "open_max_mm": 118
+      },
+      {
+        "id": "C2",
+        "position": 1,
+        "initial_mm": 100,
+        "open_min_mm": 90,
+        "open_max_mm": 110
+      },
+      {
+        "id": "C3",
+        "position": 2,
+        "initial_mm": 100,
+        "open_min_mm": 90,
+        "open_max_mm": 110
+      },
+      {
+        "id": "C4",
+        "position": 3,
+        "initial_mm": 100,
+        "open_min_mm": 60,
+        "open_max_mm": 80
+      }
+    ],
+    "passes": [],
+    "readings": [],
+    "sessions": []
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 2. P1 is ambiguous and shares C3 with P2
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/passes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-p1" \
+    --data {"id":"P1","route":["C1","C2","C3"],"delta_mm":10,"possible_lengths":[0,1,2,3]}
+{
+  "pass": {
+    "id": "P1",
+    "seq": 1,
+    "route": [
+      "C1",
+      "C2",
+      "C3"
+    ],
+    "delta_mm": 10,
+    "possible_lengths": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "multi_length": true,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-p1"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 4,
+    "feasible_scenarios": 4,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 100,
+        "max_mm": 100
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 3. P2 may be empty or reach shared C3
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/passes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-p2" \
+    --data {"id":"P2","route":["C3","C4"],"delta_mm":10,"possible_lengths":[0,1]}
+{
+  "pass": {
+    "id": "P2",
+    "seq": 2,
+    "route": [
+      "C3",
+      "C4"
+    ],
+    "delta_mm": 10,
+    "possible_lengths": [
+      0,
+      1
+    ],
+    "multi_length": true,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-p2"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 8,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 100,
+        "max_mm": 120
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 100,
+        "max_mm": 100
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 4. P3 is an exact negative change on C4
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/passes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-p3" \
+    --data {"id":"P3","route":["C4"],"delta_mm":-30,"length":1}
+{
+  "pass": {
+    "id": "P3",
+    "seq": 3,
+    "route": [
+      "C4"
+    ],
+    "delta_mm": -30,
+    "possible_lengths": [
+      1
+    ],
+    "multi_length": false,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-p3"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 8,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 100,
+        "max_mm": 120
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 5. Before the late reading, C1 [100,110] is not inside [102,118]
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-before" \
+    --data {"id":"S1-BEFORE","cell_ids":["C1"]}
+{
+  "error": {
+    "code": "SESSION_NOT_OPENABLE",
+    "message": "at least one requested cell is not inside its open interval in every possible scenario",
+    "details": {
+      "cell_ids": [
+        "C1"
+      ],
+      "failures": [
+        {
+          "cell_id": "C1",
+          "reason": "possible_min_below_open_min",
+          "possible_min_mm": 100,
+          "possible_max_mm": 110,
+          "open_min_mm": 102,
+          "open_max_mm": 118
+        }
+      ]
+    }
+  }
+}
+[HTTP 422]
+
+======================================================================
+# 6. Late reading at shared C3 after P1 forces P1 length 3; C1 becomes 110
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/readings" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-late" \
+    --data {"id":"R-LATE","cell_id":"C3","value_mm":110,"anchor_type":"pass","anchor_pass_id":"P1"}
+{
+  "reading": {
+    "id": "R-LATE",
+    "cell_id": "C3",
+    "value_mm": 110,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-late"
+  },
+  "replaced_reading": null,
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 2,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 120
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  },
+  "sessions": [],
+  "affected_session_ids": []
+}
+[HTTP 201]
+
+======================================================================
+# 7. Open S1 on C1 and store the opening thickness basis
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-s1" \
+    --data {"id":"S1-C1","cell_ids":["C1"]}
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 2,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 120
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 8. Replay the identical opening request number; returns S1
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-s1" \
+    --data {"id":"S1-C1","cell_ids":["C1"]}
+{
+  "evaluation": {
+    "feasible": true,
+    "feasible_scenarios": 2,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "max_mm": 110,
+        "min_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "max_mm": 110,
+        "min_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "max_mm": 120,
+        "min_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "max_mm": 70,
+        "min_mm": 70
+      }
+    },
+    "total_scenarios": 8
+  },
+  "session": {
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "cell_ids": [
+      "C1"
+    ],
+    "clear_note": null,
+    "clear_request_id": null,
+    "cleared_at": null,
+    "cycle_id": "DEMO",
+    "events": [
+      {
+        "at": "2026-12-06T04:39:54+00:00",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        },
+        "event_type": "opened",
+        "id": 1,
+        "request_id": "curl-open-s1"
+      }
+    ],
+    "id": "S1-C1",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-s1",
+    "pending_at": null,
+    "pending_reason": null,
+    "status": "active"
+  },
+  "replayed": true
+}
+[HTTP 201]
+
+======================================================================
+# 9. Same request number with changed content is rejected
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-s1" \
+    --data {"id":"S1-CHANGED","cell_ids":["C2"]}
+{
+  "error": {
+    "code": "IDEMPOTENCY_CONFLICT",
+    "message": "request_id was already used with a different request content",
+    "details": {
+      "request_id": "curl-open-s1",
+      "original_method": "POST",
+      "original_path": "/api/cycles/DEMO/sessions",
+      "original_status": 201
+    }
+  }
+}
+[HTTP 409]
+
+======================================================================
+# 10. Second reading at the same C3 point after P2 resolves cumulative effects
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/readings" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-shared" \
+    --data {"id":"R-SHARED","cell_id":"C3","value_mm":110,"anchor":{"type":"pass","pass_id":"P2"}}
+{
+  "reading": {
+    "id": "R-SHARED",
+    "cell_id": "C3",
+    "value_mm": 110,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P2",
+    "anchor_seq": 2,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-shared"
+  },
+  "replaced_reading": null,
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  },
+  "sessions": [
+    {
+      "id": "S1-C1",
+      "cycle_id": "DEMO",
+      "cell_ids": [
+        "C1"
+      ],
+      "status": "active",
+      "opened_at": "2026-12-06T04:39:54+00:00",
+      "opened_request_id": "curl-open-s1",
+      "basis": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 110
+        }
+      ],
+      "pending_reason": null,
+      "pending_at": null,
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 1,
+          "event_type": "opened",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-open-s1",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 110
+              }
+            ],
+            "cell_ids": [
+              "C1"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "affected_session_ids": []
+}
+[HTTP 201]
+
+======================================================================
+# 11. Correction 1 replaces the late reading and makes C1 range [100,110]; S1 becomes pending
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/readings" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-correct-1" \
+    --data {"id":"R-CORR-1","cell_id":"C3","value_mm":100,"anchor_type":"pass","anchor_pass_id":"P1","replaces_reading_id":"R-LATE"}
+{
+  "reading": {
+    "id": "R-CORR-1",
+    "cell_id": "C3",
+    "value_mm": 100,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": "R-LATE",
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-correct-1"
+  },
+  "replaced_reading": {
+    "id": "R-LATE",
+    "cell_id": "C3",
+    "value_mm": 110,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": null,
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-late"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 3,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  },
+  "sessions": [
+    {
+      "id": "S1-C1",
+      "cycle_id": "DEMO",
+      "cell_ids": [
+        "C1"
+      ],
+      "status": "pending_clearance",
+      "opened_at": "2026-12-06T04:39:54+00:00",
+      "opened_request_id": "curl-open-s1",
+      "basis": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 110
+        }
+      ],
+      "pending_reason": {
+        "evaluated_at": "2026-12-06T04:39:54+00:00",
+        "failures": [
+          {
+            "cell_id": "C1",
+            "open_max_mm": 118,
+            "open_min_mm": 102,
+            "possible_max_mm": 110,
+            "possible_min_mm": 100,
+            "reason": "possible_min_below_open_min"
+          }
+        ],
+        "trigger": {
+          "at": "2026-12-06T04:39:54+00:00",
+          "reading_id": "R-CORR-1",
+          "replaces_reading_id": "R-LATE",
+          "request_id": "curl-correct-1",
+          "type": "reading_replacement"
+        }
+      },
+      "pending_at": "2026-12-06T04:39:54+00:00",
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 1,
+          "event_type": "opened",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-open-s1",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 110
+              }
+            ],
+            "cell_ids": [
+              "C1"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "event_type": "pending_clearance",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-correct-1",
+          "detail": {
+            "evaluated_at": "2026-12-06T04:39:54+00:00",
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 100,
+                "reason": "possible_min_below_open_min"
+              }
+            ],
+            "trigger": {
+              "at": "2026-12-06T04:39:54+00:00",
+              "reading_id": "R-CORR-1",
+              "replaces_reading_id": "R-LATE",
+              "request_id": "curl-correct-1",
+              "type": "reading_replacement"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "affected_session_ids": [
+    "S1-C1"
+  ]
+}
+[HTTP 201]
+
+======================================================================
+# 12. Maintenance pass that could enter occupied C1 is refused
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/passes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-p4-blocked" \
+    --data {"id":"P4-BLOCKED","route":["C1","C2"],"delta_mm":5,"possible_lengths":[0,1,2]}
+{
+  "error": {
+    "code": "OCCUPIED_CELL",
+    "message": "new pass may not enter a cell belonging to a session not yet cleared",
+    "details": {
+      "possible_prefix_cells": [
+        "C1",
+        "C2"
+      ],
+      "conflicting_sessions": [
+        {
+          "session_id": "S1-C1",
+          "status": "pending_clearance",
+          "occupied_cells": [
+            "C1"
+          ]
+        }
+      ]
+    }
+  }
+}
+[HTTP 409]
+
+======================================================================
+# 12b. Disjoint qualified C4 is still opened normally while S1 is pending
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-c4" \
+    --data {"id":"S3-C4","cell_ids":["C4"]}
+{
+  "session": {
+    "id": "S3-C4",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C4"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-c4",
+    "basis": [
+      {
+        "cell_id": "C4",
+        "open_max_mm": 80,
+        "open_min_mm": 60,
+        "possible_max_mm": 70,
+        "possible_min_mm": 70
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 3,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-open-c4",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C4",
+              "open_max_mm": 80,
+              "open_min_mm": 60,
+              "possible_max_mm": 70,
+              "possible_min_mm": 70
+            }
+          ],
+          "cell_ids": [
+            "C4"
+          ]
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 3,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 100,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 13. Correction 2 restores C1 qualification, but S1 is still pending
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/readings" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-correct-2" \
+    --data {"id":"R-CORR-2","cell_id":"C3","value_mm":110,"anchor_type":"pass","anchor_pass_id":"P1","replaces_reading_id":"R-CORR-1"}
+{
+  "reading": {
+    "id": "R-CORR-2",
+    "cell_id": "C3",
+    "value_mm": 110,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": "R-CORR-1",
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-correct-2"
+  },
+  "replaced_reading": {
+    "id": "R-CORR-1",
+    "cell_id": "C3",
+    "value_mm": 100,
+    "anchor_type": "pass",
+    "anchor_pass_id": "P1",
+    "anchor_seq": 1,
+    "status": "active",
+    "replaces_id": "R-LATE",
+    "superseded_by": null,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-correct-1"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  },
+  "sessions": [
+    {
+      "id": "S1-C1",
+      "cycle_id": "DEMO",
+      "cell_ids": [
+        "C1"
+      ],
+      "status": "pending_clearance",
+      "opened_at": "2026-12-06T04:39:54+00:00",
+      "opened_request_id": "curl-open-s1",
+      "basis": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 110
+        }
+      ],
+      "pending_reason": {
+        "evaluated_at": "2026-12-06T04:39:54+00:00",
+        "failures": [
+          {
+            "cell_id": "C1",
+            "open_max_mm": 118,
+            "open_min_mm": 102,
+            "possible_max_mm": 110,
+            "possible_min_mm": 100,
+            "reason": "possible_min_below_open_min"
+          }
+        ],
+        "trigger": {
+          "at": "2026-12-06T04:39:54+00:00",
+          "reading_id": "R-CORR-1",
+          "replaces_reading_id": "R-LATE",
+          "request_id": "curl-correct-1",
+          "type": "reading_replacement"
+        }
+      },
+      "pending_at": "2026-12-06T04:39:54+00:00",
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 1,
+          "event_type": "opened",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-open-s1",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 110
+              }
+            ],
+            "cell_ids": [
+              "C1"
+            ]
+          }
+        },
+        {
+          "id": 2,
+          "event_type": "pending_clearance",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-correct-1",
+          "detail": {
+            "evaluated_at": "2026-12-06T04:39:54+00:00",
+            "failures": [
+              {
+                "cell_id": "C1",
+                "open_max_mm": 118,
+                "open_min_mm": 102,
+                "possible_max_mm": 110,
+                "possible_min_mm": 100,
+                "reason": "possible_min_below_open_min"
+              }
+            ],
+            "trigger": {
+              "at": "2026-12-06T04:39:54+00:00",
+              "reading_id": "R-CORR-1",
+              "replaces_reading_id": "R-LATE",
+              "request_id": "curl-correct-1",
+              "type": "reading_replacement"
+            }
+          }
+        },
+        {
+          "id": 4,
+          "event_type": "qualification_restored",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-correct-2",
+          "detail": {
+            "note": "qualification is restored; clearance is still required",
+            "ranges": {
+              "C1": {
+                "cell_id": "C1",
+                "max_mm": 110,
+                "min_mm": 110
+              }
+            },
+            "trigger": {
+              "at": "2026-12-06T04:39:54+00:00",
+              "reading_id": "R-CORR-2",
+              "replaces_reading_id": "R-CORR-1",
+              "request_id": "curl-correct-2",
+              "type": "reading_replacement"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "S3-C4",
+      "cycle_id": "DEMO",
+      "cell_ids": [
+        "C4"
+      ],
+      "status": "active",
+      "opened_at": "2026-12-06T04:39:54+00:00",
+      "opened_request_id": "curl-open-c4",
+      "basis": [
+        {
+          "cell_id": "C4",
+          "open_max_mm": 80,
+          "open_min_mm": 60,
+          "possible_max_mm": 70,
+          "possible_min_mm": 70
+        }
+      ],
+      "pending_reason": null,
+      "pending_at": null,
+      "cleared_at": null,
+      "clear_request_id": null,
+      "clear_note": null,
+      "events": [
+        {
+          "id": 3,
+          "event_type": "opened",
+          "at": "2026-12-06T04:39:54+00:00",
+          "request_id": "curl-open-c4",
+          "detail": {
+            "basis": [
+              {
+                "cell_id": "C4",
+                "open_max_mm": 80,
+                "open_min_mm": 60,
+                "possible_max_mm": 70,
+                "possible_min_mm": 70
+              }
+            ],
+            "cell_ids": [
+              "C4"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "affected_session_ids": [
+    "S1-C1"
+  ]
+}
+[HTTP 201]
+
+======================================================================
+# 14. A new C1 session is still blocked before actual clearance
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-before-clear" \
+    --data {"id":"S2-BEFORE-CLEAR","cell_ids":["C1"]}
+{
+  "error": {
+    "code": "SESSION_OVERLAP",
+    "message": "requested group overlaps a session whose clearance has not been confirmed",
+    "details": {
+      "requested_cell_ids": [
+        "C1"
+      ],
+      "conflicting_sessions": [
+        {
+          "session_id": "S1-C1",
+          "status": "pending_clearance",
+          "overlapping_cells": [
+            "C1"
+          ]
+        }
+      ]
+    }
+  }
+}
+[HTTP 409]
+
+======================================================================
+# 15. Confirm actual clearance of S1-C1
+$ curl -sS -X POST "http://127.0.0.1:48725/api/sessions/S1-C1/clear" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-clear" \
+    --data {"note":"C1 cleared by duty operator"}
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "cleared",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": {
+      "evaluated_at": "2026-12-06T04:39:54+00:00",
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 100,
+          "reason": "possible_min_below_open_min"
+        }
+      ],
+      "trigger": {
+        "at": "2026-12-06T04:39:54+00:00",
+        "reading_id": "R-CORR-1",
+        "replaces_reading_id": "R-LATE",
+        "request_id": "curl-correct-1",
+        "type": "reading_replacement"
+      }
+    },
+    "pending_at": "2026-12-06T04:39:54+00:00",
+    "cleared_at": "2026-12-06T04:39:54+00:00",
+    "clear_request_id": "curl-clear",
+    "clear_note": "C1 cleared by duty operator",
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "event_type": "pending_clearance",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-correct-1",
+        "detail": {
+          "evaluated_at": "2026-12-06T04:39:54+00:00",
+          "failures": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 100,
+              "reason": "possible_min_below_open_min"
+            }
+          ],
+          "trigger": {
+            "at": "2026-12-06T04:39:54+00:00",
+            "reading_id": "R-CORR-1",
+            "replaces_reading_id": "R-LATE",
+            "request_id": "curl-correct-1",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "event_type": "qualification_restored",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-correct-2",
+        "detail": {
+          "note": "qualification is restored; clearance is still required",
+          "ranges": {
+            "C1": {
+              "cell_id": "C1",
+              "max_mm": 110,
+              "min_mm": 110
+            }
+          },
+          "trigger": {
+            "at": "2026-12-06T04:39:54+00:00",
+            "reading_id": "R-CORR-2",
+            "replaces_reading_id": "R-CORR-1",
+            "request_id": "curl-correct-2",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 5,
+        "event_type": "clearance_confirmed",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-clear",
+        "detail": {
+          "note": "C1 cleared by duty operator",
+          "previous_status": "pending_clearance"
+        }
+      }
+    ]
+  },
+  "changed": true
+}
+[HTTP 200]
+
+======================================================================
+# 16. After clearance, register maintenance P4
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/passes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-p4" \
+    --data {"id":"P4","route":["C1","C2"],"delta_mm":5,"length":2}
+{
+  "pass": {
+    "id": "P4",
+    "seq": 4,
+    "route": [
+      "C1",
+      "C2"
+    ],
+    "delta_mm": 5,
+    "possible_lengths": [
+      2
+    ],
+    "multi_length": false,
+    "created_at": "2026-12-06T04:39:54+00:00",
+    "request_id": "curl-p4"
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 17. Open a new session on C1 after clearance and maintenance
+$ curl -sS -X POST "http://127.0.0.1:48725/api/cycles/DEMO/sessions" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-open-s2" \
+    --data {"id":"S2-C1","cell_ids":["C1"]}
+{
+  "session": {
+    "id": "S2-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "active",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-s2",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 115,
+        "possible_min_mm": 115
+      }
+    ],
+    "pending_reason": null,
+    "pending_at": null,
+    "cleared_at": null,
+    "clear_request_id": null,
+    "clear_note": null,
+    "events": [
+      {
+        "id": 6,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-open-s2",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 115,
+              "possible_min_mm": 115
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      }
+    ]
+  },
+  "evaluation": {
+    "feasible": true,
+    "total_scenarios": 8,
+    "feasible_scenarios": 1,
+    "ranges": {
+      "C1": {
+        "cell_id": "C1",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C2": {
+        "cell_id": "C2",
+        "min_mm": 115,
+        "max_mm": 115
+      },
+      "C3": {
+        "cell_id": "C3",
+        "min_mm": 110,
+        "max_mm": 110
+      },
+      "C4": {
+        "cell_id": "C4",
+        "min_mm": 70,
+        "max_mm": 70
+      }
+    }
+  }
+}
+[HTTP 201]
+
+======================================================================
+# 18. Query S1 opening basis, pending reason and event history
+$ curl -sS "http://127.0.0.1:48725/api/sessions/S1-C1"
+{
+  "session": {
+    "id": "S1-C1",
+    "cycle_id": "DEMO",
+    "cell_ids": [
+      "C1"
+    ],
+    "status": "cleared",
+    "opened_at": "2026-12-06T04:39:54+00:00",
+    "opened_request_id": "curl-open-s1",
+    "basis": [
+      {
+        "cell_id": "C1",
+        "open_max_mm": 118,
+        "open_min_mm": 102,
+        "possible_max_mm": 110,
+        "possible_min_mm": 110
+      }
+    ],
+    "pending_reason": {
+      "evaluated_at": "2026-12-06T04:39:54+00:00",
+      "failures": [
+        {
+          "cell_id": "C1",
+          "open_max_mm": 118,
+          "open_min_mm": 102,
+          "possible_max_mm": 110,
+          "possible_min_mm": 100,
+          "reason": "possible_min_below_open_min"
+        }
+      ],
+      "trigger": {
+        "at": "2026-12-06T04:39:54+00:00",
+        "reading_id": "R-CORR-1",
+        "replaces_reading_id": "R-LATE",
+        "request_id": "curl-correct-1",
+        "type": "reading_replacement"
+      }
+    },
+    "pending_at": "2026-12-06T04:39:54+00:00",
+    "cleared_at": "2026-12-06T04:39:54+00:00",
+    "clear_request_id": "curl-clear",
+    "clear_note": "C1 cleared by duty operator",
+    "events": [
+      {
+        "id": 1,
+        "event_type": "opened",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-open-s1",
+        "detail": {
+          "basis": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 110
+            }
+          ],
+          "cell_ids": [
+            "C1"
+          ]
+        }
+      },
+      {
+        "id": 2,
+        "event_type": "pending_clearance",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-correct-1",
+        "detail": {
+          "evaluated_at": "2026-12-06T04:39:54+00:00",
+          "failures": [
+            {
+              "cell_id": "C1",
+              "open_max_mm": 118,
+              "open_min_mm": 102,
+              "possible_max_mm": 110,
+              "possible_min_mm": 100,
+              "reason": "possible_min_below_open_min"
+            }
+          ],
+          "trigger": {
+            "at": "2026-12-06T04:39:54+00:00",
+            "reading_id": "R-CORR-1",
+            "replaces_reading_id": "R-LATE",
+            "request_id": "curl-correct-1",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 4,
+        "event_type": "qualification_restored",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-correct-2",
+        "detail": {
+          "note": "qualification is restored; clearance is still required",
+          "ranges": {
+            "C1": {
+              "cell_id": "C1",
+              "max_mm": 110,
+              "min_mm": 110
+            }
+          },
+          "trigger": {
+            "at": "2026-12-06T04:39:54+00:00",
+            "reading_id": "R-CORR-2",
+            "replaces_reading_id": "R-CORR-1",
+            "request_id": "curl-correct-2",
+            "type": "reading_replacement"
+          }
+        }
+      },
+      {
+        "id": 5,
+        "event_type": "clearance_confirmed",
+        "at": "2026-12-06T04:39:54+00:00",
+        "request_id": "curl-clear",
+        "detail": {
+          "note": "C1 cleared by duty operator",
+          "previous_status": "pending_clearance"
+        }
+      }
+    ]
+  }
+}
+[HTTP 200]
+
+======================================================================
+# 19. Query current possible thickness ranges for every cell
+$ curl -sS "http://127.0.0.1:48725/api/cycles/DEMO/thickness"
+{
+  "cycle_id": "DEMO",
+  "feasible": true,
+  "total_scenarios": 8,
+  "feasible_scenarios": 1,
+  "ranges": {
+    "C1": {
+      "cell_id": "C1",
+      "min_mm": 115,
+      "max_mm": 115
+    },
+    "C2": {
+      "cell_id": "C2",
+      "min_mm": 115,
+      "max_mm": 115
+    },
+    "C3": {
+      "cell_id": "C3",
+      "min_mm": 110,
+      "max_mm": 110
+    },
+    "C4": {
+      "cell_id": "C4",
+      "min_mm": 70,
+      "max_mm": 70
+    }
+  }
+}
+[HTTP 200]
+
+======================================================================
+# Walkthrough finished. Key HTTP codes to inspect: 422 at step 5,
+# 201 at steps 6/7/11/12b/13/16/17, 409 at steps 9/12/14, 200 at step 15.
+# Temporary database remains at /tmp/ice-rink-curl-Ndie0L until the operating system cleans /tmp.
