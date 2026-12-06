@@ -1,0 +1,724 @@
+Temporary work directory: /tmp/ice-rink-rental-curl-Em51Yy
+Server log: /tmp/ice-rink-rental-curl-Em51Yy/server.log
+Raw responses: /tmp/ice-rink-rental-curl-Em51Yy/resp-*.json
+
+======================================================================
+# A1-1 Register three 花样刀 shoes (41/42/43)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-add" \
+    --data '{"shoes":[{"id":"A-41-HUA","size":41,"style":"花样刀"},{"id":"A-42-HUA","size":42,"style":"花样刀"},{"id":"A-43-HUA","size":43,"style":"花样刀"}]}'
+[HTTP 201]
+  clock=0
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+  added_shoe_ids=['A-41-HUA', 'A-42-HUA', 'A-43-HUA']
+
+======================================================================
+# A1-2 ORD-A1: M2 only accepts 41; M1 accepts 41/42 (overlapping options)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-create" \
+    --data '{"id":"ORD-A1","start":10,"end":20,"members":[{"id":"M1","options":[{"size":41,"style":"花样刀"},{"size":42,"style":"花样刀"}]},{"id":"M2","options":[{"size":41,"style":"花样刀"}]}]}'
+[HTTP 201]
+  clock=0
+  retention committed=['ORD-A1'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-3 Replay the identical creation request number
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-create" \
+    --data '{"id":"ORD-A1","start":10,"end":20,"members":[{"id":"M1","options":[{"size":41,"style":"花样刀"},{"size":42,"style":"花样刀"}]},{"id":"M2","options":[{"size":41,"style":"花样刀"}]}]}'
+[HTTP 201]
+  [replayed original successful result]
+  clock=0
+  retention committed=['ORD-A1'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-4 Same request number with changed content -> 409 IDEMPOTENCY_CONFLICT
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-create" \
+    --data '{"id":"ORD-A1-CHANGED","start":10,"end":20,"members":[]}'
+[HTTP 409]
+  ERROR IDEMPOTENCY_CONFLICT: request_id was already used with a different request content
+  details={"request_id": "curl-a-create", "original_method": "POST", "original_path": "/api/rental/orders", "original_status": 201}
+
+======================================================================
+# A1-5 Advance clock to 10 (ORD-A1 start)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-clk10" \
+    --data '{"to":10}'
+[HTTP 200]
+  clock=10 previous=0 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=[]
+  retention committed=['ORD-A1'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-6 Bad pickup: M2 given size 43 it does not accept -> 422
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-A1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-pick-bad" \
+    --data '{"assignments":[{"member_id":"M1","shoe_id":"A-42-HUA"},{"member_id":"M2","shoe_id":"A-43-HUA"}]}'
+[HTTP 422]
+  ERROR ASSIGNMENT_NOT_ACCEPTABLE: the confirmed pickup selection violates member options or references unknown/duplicate shoes
+  details={"order_id": "ORD-A1", "failures": [{"member_id": "M2", "shoe_id": "A-43-HUA", "shoe": {"size": "43", "style": "花样刀"}, "reason": "option_not_accepted_by_member"}]}
+
+======================================================================
+# A1-7 Confirm whole-group pickup with per-person shoe numbers
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-A1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-pickup" \
+    --data '{"assignments":[{"member_id":"M1","shoe_id":"A-42-HUA"},{"member_id":"M2","shoe_id":"A-41-HUA"}]}'
+[HTTP 200]
+  clock=10
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-8 Return A-41 separately (normal)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/A-41-HUA/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-ret41" \
+    --data '{"note":"正常归还"}'
+[HTTP 200]
+  clock=10
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 0}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-9 Return A-42 separately and flag it for repair
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/A-42-HUA/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-ret42" \
+    --data '{"needs_repair":true,"note":"刃口需研磨"}'
+[HTTP 200]
+  clock=10
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 2, "disabled": 1}}
+
+======================================================================
+# A1-10 Repair finished: restore A-42
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/A-42-HUA/restore" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-rest42" \
+    --data '{"reason":"研磨完成"}'
+[HTTP 200]
+  clock=10
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# A1-11 Disable un-lent A-43 for maintenance, then restore it
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/A-43-HUA/disable" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-dis43" \
+    --data '{"reason":"例行检修"}'
+[HTTP 200]
+  clock=10
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 2, "disabled": 1}}
+
+======================================================================
+# A1-12 Restore A-43
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/A-43-HUA/restore" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-a-res43" \
+    --data '{}'
+[HTTP 200]
+  clock=10
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 3, "disabled": 0}}
+
+======================================================================
+# B-1 Register seven 球刀 shoes B-40..B-46
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-add" \
+    --data '{"shoes":[{"id":"B-40-QIU","size":40,"style":"球刀"},{"id":"B-41-QIU","size":41,"style":"球刀"},{"id":"B-42-QIU","size":42,"style":"球刀"},{"id":"B-43-QIU","size":43,"style":"球刀"},{"id":"B-44-QIU","size":44,"style":"球刀"},{"id":"B-45-QIU","size":45,"style":"球刀"},{"id":"B-46-QIU","size":46,"style":"球刀"}]}'
+[HTTP 201]
+  clock=10
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+  added_shoe_ids=['B-40-QIU', 'B-41-QIU', 'B-42-QIU', 'B-43-QIU', 'B-44-QIU', 'B-45-QIU', 'B-46-QIU']
+
+======================================================================
+# B-2 Create ORD-B1 (broad 40/41/44 options)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-create1" \
+    --data '{"id":"ORD-B1","start":30,"end":40,"members":[{"id":"B1-M1","options":[{"size":40,"style":"球刀"},{"size":41,"style":"球刀"},{"size":44,"style":"球刀"}]},{"id":"B1-M2","options":[{"size":40,"style":"球刀"},{"size":41,"style":"球刀"},{"size":44,"style":"球刀"}]}]}'
+[HTTP 201]
+  clock=10
+  retention committed=['ORD-B1'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-3 Create ORD-B2 (chain 41/42/45, 42/43/45)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-create2" \
+    --data '{"id":"ORD-B2","start":30,"end":40,"members":[{"id":"B2-M1","options":[{"size":41,"style":"球刀"},{"size":42,"style":"球刀"},{"size":45,"style":"球刀"}]},{"id":"B2-M2","options":[{"size":42,"style":"球刀"},{"size":43,"style":"球刀"},{"size":45,"style":"球刀"}]}]}'
+[HTTP 201]
+  clock=10
+  retention committed=['ORD-B1', 'ORD-B2'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-4 Create ORD-B3: tight overlap forces re-arrangement of B1/B2 plans
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-create3" \
+    --data '{"id":"ORD-B3","start":30,"end":40,"members":[{"id":"B3-M1","options":[{"size":40,"style":"球刀"},{"size":41,"style":"球刀"}]},{"id":"B3-M2","options":[{"size":41,"style":"球刀"},{"size":42,"style":"球刀"}]}]}'
+[HTTP 201]
+  clock=10
+  retention committed=['ORD-B1', 'ORD-B2', 'ORD-B3'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 3, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-5 Advance clock to 30 (B slot start)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-clk30" \
+    --data '{"to":30}'
+[HTTP 200]
+  clock=30 previous=10 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=[]
+  retention committed=['ORD-B1', 'ORD-B2', 'ORD-B3'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 3, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-6 Pickup ORD-B1 with a wrong-style shoe -> 422
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-B1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-pick-bad" \
+    --data '{"assignments":[{"member_id":"B1-M1","shoe_id":"A-41-HUA"},{"member_id":"B1-M2","shoe_id":"B-44-QIU"}]}'
+[HTTP 422]
+  ERROR ASSIGNMENT_NOT_ACCEPTABLE: the confirmed pickup selection violates member options or references unknown/duplicate shoes
+  details={"order_id": "ORD-B1", "failures": [{"member_id": "B1-M1", "shoe_id": "A-41-HUA", "shoe": {"size": "41", "style": "花样刀"}, "reason": "option_not_accepted_by_member"}]}
+
+======================================================================
+# B-7 Pickup ORD-B1 using the rearranged plan (B1-M1=B-41, B1-M2=B-44)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-B1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-pick1" \
+    --data '{"assignments":[{"member_id":"B1-M1","shoe_id":"B-41-QIU"},{"member_id":"B1-M2","shoe_id":"B-44-QIU"}]}'
+[HTTP 200]
+  clock=30
+  changed=True
+  retention committed=['ORD-B2', 'ORD-B3'] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-8 Pickup ORD-B2 using its refreshed plan (B2-M1=B-45, B2-M2=B-43)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-B2/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-pick2" \
+    --data '{"assignments":[{"member_id":"B2-M1","shoe_id":"B-45-QIU"},{"member_id":"B2-M2","shoe_id":"B-43-QIU"}]}'
+[HTTP 200]
+  clock=30
+  changed=True
+  retention committed=['ORD-B3'] pending=[]
+  counts={"active_loans": 4, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 2, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-9 Pickup ORD-B3 (B3-M1=B-40, B3-M2=B-42)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-B3/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-pick3" \
+    --data '{"assignments":[{"member_id":"B3-M1","shoe_id":"B-40-QIU"},{"member_id":"B3-M2","shoe_id":"B-42-QIU"}]}'
+[HTTP 200]
+  clock=30
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 6, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-10 Advance clock to 40 (B return moment)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-clk40" \
+    --data '{"to":40}'
+[HTTP 200]
+  clock=40 previous=30 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=['B-40-QIU', 'B-41-QIU', 'B-42-QIU', 'B-43-QIU', 'B-44-QIU', 'B-45-QIU']
+  retention committed=[] pending=[]
+  counts={"active_loans": 6, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-40-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-40-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret40" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 5, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-41-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-41-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret41" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 4, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 1}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-42-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-42-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret42" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 3, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 2, "returned": 2}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-43-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-43-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret43" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 2, "returned": 2}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-44-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-44-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret44" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 3}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# B-11 Return B-45-QIU separately
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/B-45-QIU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-b-ret45" \
+    --data '{"note":"B group return"}'
+[HTTP 200]
+  clock=40
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 4}, "shoes": {"available": 10, "disabled": 0}}
+
+======================================================================
+# C-1 Register six 速滑 shoes C-38..C-43
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-add" \
+    --data '{"shoes":[{"id":"C-38-SU","size":38,"style":"速滑"},{"id":"C-39-SU","size":39,"style":"速滑"},{"id":"C-40-SU","size":40,"style":"速滑"},{"id":"C-41-SU","size":41,"style":"速滑"},{"id":"C-42-SU","size":42,"style":"速滑"},{"id":"C-43-SU","size":43,"style":"速滑"}]}'
+[HTTP 201]
+  clock=40
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+  added_shoe_ids=['C-38-SU', 'C-39-SU', 'C-40-SU', 'C-41-SU', 'C-42-SU', 'C-43-SU']
+
+======================================================================
+# C-2 Advance clock to 50 (EARLY slot)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk50" \
+    --data '{"to":50}'
+[HTTP 200]
+  clock=50 previous=40 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=[]
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-3 Create EARLY [50,60): E2 accepts only 38
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-early-create" \
+    --data '{"id":"ORD-EARLY","start":50,"end":60,"members":[{"id":"E1","options":[{"size":38,"style":"速滑"},{"size":39,"style":"速滑"}]},{"id":"E2","options":[{"size":38,"style":"速滑"}]}]}'
+[HTTP 201]
+  clock=50
+  retention committed=['ORD-EARLY'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-4 Pickup EARLY: E1=C-39, E2=C-38
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-EARLY/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-early-pick" \
+    --data '{"assignments":[{"member_id":"E1","shoe_id":"C-39-SU"},{"member_id":"E2","shoe_id":"C-38-SU"}]}'
+[HTTP 200]
+  clock=50
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-5 Create G1 [80,90) (forced C38/C40 chain)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-g1-create" \
+    --data '{"id":"ORD-G1","start":80,"end":90,"members":[{"id":"G1-M1","options":[{"size":38,"style":"速滑"}]},{"id":"G1-M2","options":[{"size":38,"style":"速滑"},{"size":40,"style":"速滑"}]}]}'
+[HTTP 201]
+  clock=50
+  retention committed=['ORD-G1'] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-6 Create G2 [80,90) (forced C39/C41 chain)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-g2-create" \
+    --data '{"id":"ORD-G2","start":80,"end":90,"members":[{"id":"G2-M1","options":[{"size":39,"style":"速滑"}]},{"id":"G2-M2","options":[{"size":39,"style":"速滑"},{"size":41,"style":"速滑"}]}]}'
+[HTTP 201]
+  clock=50
+  retention committed=['ORD-G1', 'ORD-G2'] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-7 Advance to 65: EARLY overdue; C38/C39 blocked; G1+G2 -> 待调剂
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk65" \
+    --data '{"to":65}'
+[HTTP 200]
+  clock=65 previous=50 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=['C-38-SU', 'C-39-SU']
+  retention committed=[] pending=['ORD-G1', 'ORD-G2']
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 2, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-8 Pickup 待调剂 G1 is refused -> 409 ORDER_PENDING_ADJUSTMENT
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-G1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-g1-pick-blocked" \
+    --data '{"assignments":[{"member_id":"G1-M1","shoe_id":"C-38-SU"},{"member_id":"G1-M2","shoe_id":"C-40-SU"}]}'
+[HTTP 409]
+  ERROR ORDER_PENDING_ADJUSTMENT: order is 待调剂 (not retained); pickup is forbidden
+  details={"order_id": "ORD-G1", "status": "pending_adjustment", "clock": 65}
+
+======================================================================
+# C-9 Advance to 66
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk66" \
+    --data '{"to":66}'
+[HTTP 200]
+  clock=66 previous=65 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=['C-38-SU', 'C-39-SU']
+  retention committed=[] pending=['ORD-G1', 'ORD-G2']
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 2, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-10 Partial return: C-38 comes back; C-39 still overdue
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-38-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret38" \
+    --data '{"note":"部分归还"}'
+[HTTP 200]
+  clock=66
+  order_fully_returned=False
+  retention committed=['ORD-G1'] pending=['ORD-G2']
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 1, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-11 Create newer ORD-NEW [80,90): one member accepts only size 41
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-new-create" \
+    --data '{"id":"ORD-NEW","start":80,"end":90,"members":[{"id":"N1","options":[{"size":41,"style":"速滑"}]}]}'
+[HTTP 201]
+  clock=66
+  retention committed=['ORD-G1', 'ORD-NEW'] pending=['ORD-G2']
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 1, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-12 Advance to 67
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk67" \
+    --data '{"to":67}'
+[HTTP 200]
+  clock=67 previous=66 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=['C-39-SU']
+  retention committed=['ORD-G1', 'ORD-NEW'] pending=['ORD-G2']
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 1, "picked_up": 1, "returned": 4}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-13 Return last overdue shoe C-39; EARLY fully returned; G2 restored ahead of NEW
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-39-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret39" \
+    --data '{"note":"逾期归还"}'
+[HTTP 200]
+  clock=67
+  order_fully_returned=True
+  retention committed=['ORD-G1', 'ORD-G2'] pending=['ORD-NEW']
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 1, "picked_up": 0, "returned": 5}, "shoes": {"available": 16, "disabled": 0}}
+
+======================================================================
+# C-14 Add duplicate size-41 shoe C-41-X; deferred NEW recovers
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-add41x" \
+    --data '{"shoes":[{"id":"C-41-X","size":41,"style":"速滑"}]}'
+[HTTP 201]
+  clock=67
+  retention committed=['ORD-G1', 'ORD-G2', 'ORD-NEW'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 3, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+  added_shoe_ids=['C-41-X']
+
+======================================================================
+# C-15 Advance to 80 and pick up restored G1/G2 and recovered NEW
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk80" \
+    --data '{"to":80}'
+[HTTP 200]
+  clock=80 previous=67 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=[]
+  retention committed=['ORD-G1', 'ORD-G2', 'ORD-NEW'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 3, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-16 Pickup G1 (G1-M1=C-38, G1-M2=C-40)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-G1/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-g1-pick" \
+    --data '{"assignments":[{"member_id":"G1-M1","shoe_id":"C-38-SU"},{"member_id":"G1-M2","shoe_id":"C-40-SU"}]}'
+[HTTP 200]
+  clock=80
+  changed=True
+  retention committed=['ORD-G2', 'ORD-NEW'] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-17 Pickup G2 (G2-M1=C-39, G2-M2=C-41)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-G2/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-g2-pick" \
+    --data '{"assignments":[{"member_id":"G2-M1","shoe_id":"C-39-SU"},{"member_id":"G2-M2","shoe_id":"C-41-SU"}]}'
+[HTTP 200]
+  clock=80
+  changed=True
+  retention committed=['ORD-NEW'] pending=[]
+  counts={"active_loans": 4, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 2, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-18 Pickup NEW (N1=C-41-X)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-NEW/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-new-pick" \
+    --data '{"assignments":[{"member_id":"N1","shoe_id":"C-41-X"}]}'
+[HTTP 200]
+  clock=80
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 5, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-19 Advance to 90 and return all five C shoes (C-40 with repair)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-clk90" \
+    --data '{"to":90}'
+[HTTP 200]
+  clock=90 previous=80 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=['C-38-SU', 'C-39-SU', 'C-40-SU', 'C-41-SU', 'C-41-X']
+  retention committed=[] pending=[]
+  counts={"active_loans": 5, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-20 Return C-38-SU (needs_repair=false)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-38-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret-C-38-SU" \
+    --data '{"note":"归还"}'
+[HTTP 200]
+  clock=90
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 4, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-20 Return C-39-SU (needs_repair=false)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-39-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret-C-39-SU" \
+    --data '{"note":"归还"}'
+[HTTP 200]
+  clock=90
+  order_fully_returned=False
+  retention committed=[] pending=[]
+  counts={"active_loans": 3, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 3, "returned": 5}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# C-20 Return C-40-SU (needs_repair=true)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-40-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret-C-40-SU" \
+    --data '{"needs_repair":true,"note":"需修理"}'
+[HTTP 200]
+  clock=90
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 2, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 2, "returned": 6}, "shoes": {"available": 16, "disabled": 1}}
+
+======================================================================
+# C-20 Return C-41-SU (needs_repair=false)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-41-SU/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret-C-41-SU" \
+    --data '{"note":"归还"}'
+[HTTP 200]
+  clock=90
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 1, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 1, "returned": 7}, "shoes": {"available": 16, "disabled": 1}}
+
+======================================================================
+# C-20 Return C-41-X (needs_repair=false)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-41-X/return" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-ret-C-41-X" \
+    --data '{"note":"归还"}'
+[HTTP 200]
+  clock=90
+  order_fully_returned=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 16, "disabled": 1}}
+
+======================================================================
+# C-21 Restore repaired C-40
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes/C-40-SU/restore" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-c-rest40" \
+    --data '{}'
+[HTTP 200]
+  clock=90
+  changed=True
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 17, "disabled": 0}}
+
+======================================================================
+# D-1 Add Z-44-HUA size 44
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/shoes" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-addz" \
+    --data '{"shoes":[{"id":"Z-44-HUA","size":44,"style":"花样刀"}]}'
+[HTTP 201]
+  clock=90
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 0, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+  added_shoe_ids=['Z-44-HUA']
+
+======================================================================
+# D-2 Create ORD-EXPIRE [100,110)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-expire-create" \
+    --data '{"id":"ORD-EXPIRE","start":100,"end":110,"members":[{"id":"Z1","options":[{"size":44,"style":"花样刀"}]}]}'
+[HTTP 201]
+  clock=90
+  retention committed=['ORD-EXPIRE'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# D-3 Create ORD-CANCEL [120,130)
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-cancel-create" \
+    --data '{"id":"ORD-CANCEL","start":120,"end":130,"members":[{"id":"C1","options":[{"size":43,"style":"花样刀"}]}]}'
+[HTTP 201]
+  clock=90
+  retention committed=['ORD-EXPIRE', 'ORD-CANCEL'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 0, "committed": 2, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# D-4 Cancel ORD-CANCEL before pickup
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-CANCEL/cancel" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-cancel" \
+    --data '{"note":"团体改期"}'
+[HTTP 200]
+  clock=90
+  changed=True
+  retention committed=['ORD-EXPIRE'] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 1, "committed": 1, "expired": 0, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# D-5 Advance to 110: ORD-EXPIRE reaches its return moment and expires
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-clk110" \
+    --data '{"to":110}'
+[HTTP 200]
+  clock=110 previous=90 advanced=True
+  expired_order_ids=['ORD-EXPIRE'] overdue_shoe_ids=[]
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 1, "committed": 0, "expired": 1, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# D-6 Pickup expired ORD-EXPIRE -> 409
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/orders/ORD-EXPIRE/pickup" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-expire-pick" \
+    --data '{"assignments":[{"member_id":"Z1","shoe_id":"Z-44-HUA"}]}'
+[HTTP 409]
+  ERROR ORDER_NOT_COMMITTED: order has expired before pickup
+  details={"order_id": "ORD-EXPIRE", "status": "expired", "clock": 110}
+
+======================================================================
+# D-7 Advance to 130
+$ curl -sS -X POST "http://127.0.0.1:54687/api/rental/clock/advance" \
+    -H "Content-Type: application/json" \
+    -H "X-Request-Id: curl-d-clk130" \
+    --data '{"to":130}'
+[HTTP 200]
+  clock=130 previous=110 advanced=True
+  expired_order_ids=[] overdue_shoe_ids=[]
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 1, "committed": 0, "expired": 1, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# D-8 Full rental ledger: clock, counts, retention, every order and shoe
+$ curl -sS "http://127.0.0.1:54687/api/rental/ledger"
+[HTTP 200]
+  clock=130
+  retention committed=[] pending=[]
+  counts={"active_loans": 0, "orders": {"canceled": 1, "committed": 0, "expired": 1, "pending_adjustment": 0, "picked_up": 0, "returned": 8}, "shoes": {"available": 18, "disabled": 0}}
+
+======================================================================
+# Walkthrough finished.
+# Key codes to inspect in the summary above:
+#   409 IDEMPOTENCY_CONFLICT at A1-4; 422 ASSIGNMENT_NOT_ACCEPTABLE at A1-6/B-6;
+#   409 ORDER_PENDING_ADJUSTMENT at C-8; 409 ORDER_NOT_COMMITTED at D-6.
+# Required story outcomes:
+#   A1-2 plan M1=A-42-HUA, M2=A-41-HUA (overlapping options resolved);
+#   B-4 plan shows B1/B2 rearranged to B41/B44 and B45/B43 for new B3;
+#   C-7 G1/G2 pending after overdue; C-10 G1 restored after ONE partial
+#   return; C-13 G2 restored while newer ORD-NEW becomes pending; C-14 NEW
+#   recovers after adding the duplicate size-41 shoe.
+# Temporary work directory (raw JSON + server log): /tmp/ice-rink-rental-curl-Em51Yy

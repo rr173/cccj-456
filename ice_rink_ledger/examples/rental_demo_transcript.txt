@@ -1,0 +1,2296 @@
+================================================================================
+Ice-rink skate-rental ledger HTTP demonstration
+Base URL: http://127.0.0.1:41527
+id mode: fixed (fresh DB); clock offset t0=0
+================================================================================
+
+########## Act 1: overlapping member options ##########
+
+--- [01] Register three 花样刀 shoes (sizes 41/42/43)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-add-a-shoes' \
+  --data '{"shoes": [{"id": "A-41-HUA", "size": 41, "style": "花样刀"}, {"id": "A-42-HUA", "size": 42, "style": "花样刀"}, {"id": "A-43-HUA", "size": 43, "style": "花样刀"}], "request_id": "rentdemo-add-a-shoes"}'
+-> HTTP 201
+{
+  "service": "ice-rink-rental",
+  "clock": 0,
+  "counts": {
+    "orders": {
+      "committed": 0,
+      "pending_adjustment": 0,
+      "picked_up": 0,
+      "returned": 0,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 3,
+      "disabled": 0
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [],
+    "pending_order_ids": []
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [],
+  "added_shoe_ids": [
+    "A-41-HUA",
+    "A-42-HUA",
+    "A-43-HUA"
+  ],
+  "retention_recheck": {
+    "clock": 0,
+    "expired_order_ids": [],
+    "overdue_shoe_ids": [],
+    "committed_order_ids": [],
+    "pending_order_ids": []
+  }
+}
+  ✓ Register three 花样刀 shoes (sizes 41/42/43) returned HTTP 201
+  ✓ three shoes available
+
+--- [02] Reservation ORD-A1: M2 only accepts size 41, M1 accepts 41/42
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-a1' \
+  --data '{"id": "ORD-A1", "start": 10, "end": 20, "members": [{"id": "M1", "options": [{"size": 41, "style": "花样刀"}, {"size": 42, "style": "花样刀"}]}, {"id": "M2", "options": [{"size": 41, "style": "花样刀"}]}], "note": "Act1 重叠可选鞋", "request_id": "rentdemo-create-a1"}'
+-> HTTP 201
+{
+  "service": "ice-rink-rental",
+  "clock": 0,
+  "counts": {
+    "orders": {
+      "committed": 1,
+      "pending_adjustment": 0,
+      "picked_up": 0,
+      "returned": 0,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 3,
+      "disabled": 0
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [
+      "ORD-A1"
+    ],
+    "pending_order_ids": []
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "committed",
+      "members": [
+        {
+          "id": "M1",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            },
+            {
+              "size": "42",
+              "style": "花样刀"
+            }
+          ]
+        },
+        {
+          "id": "M2",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            }
+          ]
+        }
+      ],
+      "plan": {
+        "M1": "A-42-HUA",
+        "M2": "A-41-HUA"
+      },
+      "pending_reason": null,
+      "note": "Act1 重叠可选鞋",
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "created_request_id": "rentdemo-create-a1",
+      "picked_at_clock": null,
+      "pickup_request_id": null,
+      "pickup_note": null,
+      "returned_at_clock": null,
+      "expired_at_clock": null,
+      "canceled_at_clock": null,
+      "cancel_request_id": null,
+      "returns": [],
+      "events": [
+        {
+          "id": 4,
+          "event_type": "order_created",
+          "at_clock": 0,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-create-a1",
+          "detail": {
+            "accept_seq": 1,
+            "interval": [
+              10,
+              20
+            ],
+            "members": [
+              {
+                "id": "M1",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  },
+                  {
+                    "size": "42",
+                    "style": "花样刀"
+                  }
+                ]
+              },
+              {
+                "id": "M2",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  }
+                ]
+              }
+            ],
+            "note": "Act1 重叠可选鞋"
+          }
+        }
+      ]
+    }
+  ],
+  "order": {
+    "id": "ORD-A1",
+    "accept_seq": 1,
+    "start": 10,
+    "end": 20,
+    "status": "committed",
+    "members": [
+      {
+        "id": "M1",
+        "options": [
+          {
+            "size": "41",
+            "style": "花样刀"
+          },
+          {
+            "size": "42",
+            "style": "花样刀"
+          }
+        ]
+      },
+      {
+        "id": "M2",
+        "options": [
+          {
+            "size": "41",
+            "style": "花样刀"
+          }
+        ]
+      }
+    ],
+    "plan": {
+      "M1": "A-42-HUA",
+      "M2": "A-41-HUA"
+    },
+    "pending_reason": null,
+    "note": "Act1 重叠可选鞋",
+    "created_at": "2026-12-06T08:22:39+00:00",
+    "created_request_id": "rentdemo-create-a1",
+    "picked_at_clock": null,
+    "pickup_request_id": null,
+    "pickup_note": null,
+    "returned_at_clock": null,
+    "expired_at_clock": null,
+    "canceled_at_clock": null,
+    "cancel_request_id": null,
+    "returns": [],
+    "events": [
+      {
+        "id": 4,
+        "event_type": "order_created",
+        "at_clock": 0,
+        "at": "2026-12-06T08:22:39+00:00",
+        "request_id": "rentdemo-create-a1",
+        "detail": {
+          "accept_seq": 1,
+          "interval": [
+            10,
+            20
+          ],
+          "members": [
+            {
+              "id": "M1",
+              "options": [
+                {
+                  "size": "41",
+                  "style": "花样刀"
+                },
+                {
+                  "size": "42",
+                  "style": "花样刀"
+                }
+              ]
+            },
+            {
+              "id": "M2",
+              "options": [
+                {
+                  "size": "41",
+                  "style": "花样
+... (response truncated in transcript display)
+  ✓ Reservation ORD-A1: M2 only accepts size 41, M1 accepts 41/42 returned HTTP 201
+  ✓ ORD-A1 committed
+  ✓ constrained member M2 gets the unique 41 shoe; M1 gets 42
+
+--- Replay ORD-A1 creation with the same request number ---
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-a1' \
+  --data '{"id": "ORD-A1", "start": 10, "end": 20, "members": [{"id": "M1", "options": [{"size": 41, "style": "花样刀"}, {"size": 42, "style": "花样刀"}]}, {"id": "M2", "options": [{"size": 41, "style": "花样刀"}]}], "note": "Act1 重叠可选鞋", "request_id": "rentdemo-create-a1"}'
+  ✓ identical request number + content replays ORD-A1
+  ✓ same request number with changed content -> 409
+
+--- [03] Advance clock to the ORD-A1 start moment
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-a1-start' \
+  --data '{"to": 10, "request_id": "rentdemo-clk-a1-start"}'
+-> HTTP 200
+  ✓ Advance clock to the ORD-A1 start moment returned HTTP 200
+
+--- [04] Bad pickup: M2 only accepts size 41 but is given size 43 -> 422
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-A1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-pickup-bad' \
+  --data '{"assignments": [{"member_id": "M1", "shoe_id": "A-42-HUA"}, {"member_id": "M2", "shoe_id": "A-43-HUA"}], "request_id": "rentdemo-a1-pickup-bad"}'
+-> HTTP 422
+  ✓ Bad pickup: M2 only accepts size 41 but is given size 43 -> 422 returned HTTP 422
+  ✓ preference-violating pickup rejected atomically
+
+--- [05] Confirm whole-group pickup ORD-A1, per-person shoe numbers
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-A1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-pickup' \
+  --data '{"assignments": [{"member_id": "M1", "shoe_id": "A-42-HUA"}, {"member_id": "M2", "shoe_id": "A-41-HUA"}], "note": "Act1 整组领鞋", "request_id": "rentdemo-a1-pickup"}'
+-> HTTP 200
+{
+  "service": "ice-rink-rental",
+  "clock": 10,
+  "counts": {
+    "orders": {
+      "committed": 0,
+      "pending_adjustment": 0,
+      "picked_up": 1,
+      "returned": 0,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 3,
+      "disabled": 0
+    },
+    "active_loans": 2
+  },
+  "retention": {
+    "committed_order_ids": [],
+    "pending_order_ids": []
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": {
+        "order_id": "ORD-A1",
+        "member_id": "M2",
+        "picked_at_clock": 10
+      },
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": {
+        "order_id": "ORD-A1",
+        "member_id": "M1",
+        "picked_at_clock": 10
+      },
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "picked_up",
+      "members": [
+        {
+          "id": "M1",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            },
+            {
+              "size": "42",
+              "style": "花样刀"
+            }
+          ]
+        },
+        {
+          "id": "M2",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            }
+          ]
+        }
+      ],
+      "plan": {
+        "M1": "A-42-HUA",
+        "M2": "A-41-HUA"
+      },
+      "pending_reason": null,
+      "note": "Act1 重叠可选鞋",
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "created_request_id": "rentdemo-create-a1",
+      "picked_at_clock": 10,
+      "pickup_request_id": "rentdemo-a1-pickup",
+      "pickup_note": "Act1 整组领鞋",
+      "returned_at_clock": null,
+      "expired_at_clock": null,
+      "canceled_at_clock": null,
+      "cancel_request_id": null,
+      "returns": [
+        {
+          "shoe_id": "A-42-HUA",
+          "member_id": "M1",
+          "picked_at_clock": 10,
+          "returned_at_clock": null,
+          "needs_repair": false,
+          "note": null,
+          "request_id": null
+        },
+        {
+          "shoe_id": "A-41-HUA",
+          "member_id": "M2",
+          "picked_at_clock": 10,
+          "returned_at_clock": null,
+          "needs_repair": false,
+          "note": null,
+          "request_id": null
+        }
+      ],
+      "events": [
+        {
+          "id": 4,
+          "event_type": "order_created",
+          "at_clock": 0,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-create-a1",
+          "detail": {
+            "accept_seq": 1,
+            "interval": [
+              10,
+              20
+            ],
+            "members": [
+              {
+                "id": "M1",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  },
+                  {
+                    "size": "42",
+                    "style": "花样刀"
+                  }
+                ]
+              },
+              {
+                "id": "M2",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  }
+                ]
+              }
+            ],
+            "note": "Act1 重叠可选鞋"
+          }
+        },
+        {
+          "id": 5,
+          "event_type": "pickup_confirmed",
+          "at_clock": 10,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-a1-pickup",
+          "detail": {
+            "assignments": [
+              {
+                "member_id": "M1",
+                "shoe_id": "A-42-HUA"
+              },
+              {
+                "member_id": "M2",
+                "shoe_id": "A-41-HUA"
+              }
+            ],
+            "interval": [
+              10,
+              20
+            ],
+            "note": "Act1 整组领鞋"
+          }
+        }
+      ]
+    }
+  ],
+  "order": {
+    "id": "ORD-A1",
+    "accept_seq": 1,
+    "start": 10,
+    "end": 20,
+    "status": "picked_up",
+    "members": [
+      {
+        "id": "M1",
+        "options": [
+          {
+            "size": "41",
+            "style": "花样刀"
+          },
+          {
+            "size": "42",
+            "style": "花样刀"
+          }
+        ]
+      },
+      {
+        "id": "M2",
+        "options": [
+          {
+            "size": "41",
+            "sty
+... (response truncated in transcript display)
+  ✓ Confirm whole-group pickup ORD-A1, per-person shoe numbers returned HTTP 200
+  ✓ ORD-A1 picked up
+  ✓ actual per-person loan detail recorded
+  ✓ pickup request replay returns the original result
+
+--- [06] Return A-41 separately (no repair)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/A-41-HUA/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-ret-41' \
+  --data '{"note": "正常归还", "request_id": "rentdemo-a1-ret-41"}'
+-> HTTP 200
+  ✓ Return A-41 separately (no repair) returned HTTP 200
+  ✓ first per-shoe return leaves the group loan open
+
+--- [07] Return A-42 separately and mark it for repair
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/A-42-HUA/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-ret-42-repair' \
+  --data '{"needs_repair": true, "note": "刃口需研磨", "request_id": "rentdemo-a1-ret-42-repair"}'
+-> HTTP 200
+{
+  "service": "ice-rink-rental",
+  "clock": 10,
+  "counts": {
+    "orders": {
+      "committed": 0,
+      "pending_adjustment": 0,
+      "picked_up": 0,
+      "returned": 1,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 2,
+      "disabled": 1
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [],
+    "pending_order_ids": []
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "disabled",
+      "disabled_reason": "returned needing repair: 刃口需研磨",
+      "disabled_at_clock": 10,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "returned",
+      "members": [
+        {
+          "id": "M1",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            },
+            {
+              "size": "42",
+              "style": "花样刀"
+            }
+          ]
+        },
+        {
+          "id": "M2",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            }
+          ]
+        }
+      ],
+      "plan": {
+        "M1": "A-42-HUA",
+        "M2": "A-41-HUA"
+      },
+      "pending_reason": null,
+      "note": "Act1 重叠可选鞋",
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "created_request_id": "rentdemo-create-a1",
+      "picked_at_clock": 10,
+      "pickup_request_id": "rentdemo-a1-pickup",
+      "pickup_note": "Act1 整组领鞋",
+      "returned_at_clock": 10,
+      "expired_at_clock": null,
+      "canceled_at_clock": null,
+      "cancel_request_id": null,
+      "returns": [
+        {
+          "shoe_id": "A-42-HUA",
+          "member_id": "M1",
+          "picked_at_clock": 10,
+          "returned_at_clock": 10,
+          "needs_repair": true,
+          "note": "刃口需研磨",
+          "request_id": "rentdemo-a1-ret-42-repair"
+        },
+        {
+          "shoe_id": "A-41-HUA",
+          "member_id": "M2",
+          "picked_at_clock": 10,
+          "returned_at_clock": 10,
+          "needs_repair": false,
+          "note": "正常归还",
+          "request_id": "rentdemo-a1-ret-41"
+        }
+      ],
+      "events": [
+        {
+          "id": 4,
+          "event_type": "order_created",
+          "at_clock": 0,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-create-a1",
+          "detail": {
+            "accept_seq": 1,
+            "interval": [
+              10,
+              20
+            ],
+            "members": [
+              {
+                "id": "M1",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  },
+                  {
+                    "size": "42",
+                    "style": "花样刀"
+                  }
+                ]
+              },
+              {
+                "id": "M2",
+                "options": [
+                  {
+                    "size": "41",
+                    "style": "花样刀"
+                  }
+                ]
+              }
+            ],
+            "note": "Act1 重叠可选鞋"
+          }
+        },
+        {
+          "id": 5,
+          "event_type": "pickup_confirmed",
+          "at_clock": 10,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-a1-pickup",
+          "detail": {
+            "assignments": [
+              {
+                "member_id": "M1",
+                "shoe_id": "A-42-HUA"
+              },
+              {
+                "member_id": "M2",
+                "shoe_id": "A-41-HUA"
+              }
+            ],
+            "interval": [
+              10,
+              20
+            ],
+            "note": "Act1 整组领鞋"
+          }
+        },
+        {
+          "id": 6,
+          "event_type": "shoe_returned",
+          "at_clock": 10,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-a1-ret-41",
+          "detail": {
+            "member_id": "M2",
+            "needs_repair": false,
+            "note": "正常归还",
+            "order_id": "ORD-A1",
+            "picked_at_clock": 10,
+            "returned_at_clock": 10,
+            "shoe_id": "A-41-HUA"
+          }
+        },
+        {
+          "id": 7,
+          "event_type": "shoe_returned",
+          "at_clock": 10,
+          "at": "2026-12-06T08:22:3
+... (response truncated in transcript display)
+  ✓ Return A-42 separately and mark it for repair returned HTTP 200
+  ✓ last return closes ORD-A1 and sends A-42 to repair
+
+--- [08] Repair finished: restore A-42 to available
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/A-42-HUA/restore' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-restore-42' \
+  --data '{"reason": "研磨完成", "request_id": "rentdemo-a1-restore-42"}'
+-> HTTP 200
+  ✓ Repair finished: restore A-42 to available returned HTTP 200
+  ✓ A-42 restored
+
+--- [09] Operator disables an un-lent shoe A-43 for maintenance
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/A-43-HUA/disable' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-disable-43' \
+  --data '{"reason": "例行检修", "request_id": "rentdemo-a1-disable-43"}'
+-> HTTP 200
+  ✓ Operator disables an un-lent shoe A-43 for maintenance returned HTTP 200
+  ✓ A-43 disabled
+
+--- [10] Repair done: restore A-43
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/A-43-HUA/restore' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-a1-restore-43' \
+  --data '{"request_id": "rentdemo-a1-restore-43"}'
+-> HTTP 200
+  ✓ Repair done: restore A-43 returned HTTP 200
+  ✓ A-43 available again
+
+########## Act 2: new order rearranges un-picked plans ##########
+
+--- [11] Register seven 球刀 shoes B-40..B-46
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-add-b-shoes' \
+  --data '{"shoes": [{"id": "B-40-QIU", "size": 40, "style": "球刀"}, {"id": "B-41-QIU", "size": 41, "style": "球刀"}, {"id": "B-42-QIU", "size": 42, "style": "球刀"}, {"id": "B-43-QIU", "size": 43, "style": "球刀"}, {"id": "B-44-QIU", "size": 44, "style": "球刀"}, {"id": "B-45-QIU", "size": 45, "style": "球刀"}, {"id": "B-46-QIU", "size": 46, "style": "球刀"}], "request_id": "rentdemo-add-b-shoes"}'
+-> HTTP 201
+  ✓ Register seven 球刀 shoes B-40..B-46 returned HTTP 201
+  ✓ 10 available shoes now (3 Hua + 7 Qiu)
+
+--- [12] Create ORD-B1 (two members, broad 40/41/44 options)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-b1' \
+  --data '{"id": "ORD-B1", "start": 30, "end": 40, "members": [{"id": "B1-M1", "options": [{"size": 40, "style": "球刀"}, {"size": 41, "style": "球刀"}, {"size": 44, "style": "球刀"}]}, {"id": "B1-M2", "options": [{"size": 40, "style": "球刀"}, {"size": 41, "style": "球刀"}, {"size": 44, "style": "球刀"}]}], "request_id": "rentdemo-create-b1"}'
+-> HTTP 201
+  ✓ Create ORD-B1 (two members, broad 40/41/44 options) returned HTTP 201
+  ✓ ORD-B1 initial canonical plan uses B40/B41
+
+--- [13] Create ORD-B2 (chain 41/42/45 and 42/43/45)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-b2' \
+  --data '{"id": "ORD-B2", "start": 30, "end": 40, "members": [{"id": "B2-M1", "options": [{"size": 41, "style": "球刀"}, {"size": 42, "style": "球刀"}, {"size": 45, "style": "球刀"}]}, {"id": "B2-M2", "options": [{"size": 42, "style": "球刀"}, {"size": 43, "style": "球刀"}, {"size": 45, "style": "球刀"}]}], "request_id": "rentdemo-create-b2"}'
+-> HTTP 201
+  ✓ Create ORD-B2 (chain 41/42/45 and 42/43/45) returned HTTP 201
+  ✓ ORD-B2 initial canonical plan uses B42/B43
+
+--- [14] Create ORD-B3: tight overlap with the old chain -> global re-arrangement
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-b3' \
+  --data '{"id": "ORD-B3", "start": 30, "end": 40, "members": [{"id": "B3-M1", "options": [{"size": 40, "style": "球刀"}, {"size": 41, "style": "球刀"}]}, {"id": "B3-M2", "options": [{"size": 41, "style": "球刀"}, {"size": 42, "style": "球刀"}]}], "request_id": "rentdemo-create-b3"}'
+-> HTTP 201
+{
+  "service": "ice-rink-rental",
+  "clock": 10,
+  "counts": {
+    "orders": {
+      "committed": 3,
+      "pending_adjustment": 0,
+      "picked_up": 0,
+      "returned": 1,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 10,
+      "disabled": 0
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [
+      "ORD-B1",
+      "ORD-B2",
+      "ORD-B3"
+    ],
+    "pending_order_ids": []
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-40-QIU",
+      "size": "40",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-41-QIU",
+      "size": "41",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-42-QIU",
+      "size": "42",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-43-QIU",
+      "size": "43",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-44-QIU",
+      "size": "44",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-45-QIU",
+      "size": "45",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-46-QIU",
+      "size": "46",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "returned",
+      "members": [
+        {
+          "id": "M1",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            },
+            {
+              "size": "42",
+              "style": "花样刀"
+            }
+          ]
+        },
+        {
+          "id": "M2",
+          "options": [
+            {
+              "size": "41",
+              "style": "花样刀"
+            }
+          ]
+        }
+      ],
+      "plan": {
+        "M1": "A-42-HUA",
+        "M2": "A-41-HUA"
+      },
+      "pending_reason": null,
+      "note": "Act1 重叠可选鞋",
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "created_request_id": "rentdemo-create-a1",
+      "picked_at_clock": 10,
+      "pickup_request_id": "rentdemo-a1-pickup",
+      "pickup_note": "Act1 整组领鞋",
+      "returned_at_clock": 10,
+      "expired_at_clock": null,
+      "canceled_at_clock": null,
+      "cancel_request_id": null,
+      "returns": [
+        {
+          "shoe_id": "A-42-HUA",
+          "member_id": "M1",
+          "picked_at_clock": 10,
+          "returned_at_clock": 10,
+          "needs_repair": true,
+          "note": "刃口需研磨",
+          "request_id": "rentdemo-a1-ret-42-repair"
+        },
+        {
+          "shoe_id": "A-41-HUA",
+          "member_id": "M2",
+          "picked_at_clock": 10,
+          "returned_at_clock": 10,
+          "needs_repair": false,
+          "note": "正常归还",
+          "request_id": "rentdemo-a1-ret-41"
+        }
+      ],
+      "events": [
+        {
+          "id": 4,
+          "event_type": "order_created",
+          "at_clock": 0,
+          "at": "2026-12-06T08:22:39+00:00",
+          "request_id": "rentdemo-create-a1",
+          "detail": {
+            "accept_s
+... (response truncated in transcript display)
+  ✓ Create ORD-B3: tight overlap with the old chain -> global re-arrangement returned HTTP 201
+  ✓ ORD-B3 retained
+  ✓ ORD-B3 takes B40/B42
+  ✓ ORD-B1 un-picked allocation was rearranged to B41/B44
+  ✓ ORD-B2 un-picked allocation was rearranged to B45/B43
+  ✓ rearrangement is audited as plan_rearranged
+
+--- [15] Advance clock to the shared B-group slot start
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-b-start' \
+  --data '{"to": 30, "request_id": "rentdemo-clk-b-start"}'
+-> HTTP 200
+  ✓ Advance clock to the shared B-group slot start returned HTTP 200
+
+--- [16] Pickup ORD-B1 with a 花样刀 shoe instead of 球刀 -> 422
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-B1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b1-pickup-bad-style' \
+  --data '{"assignments": [{"member_id": "B1-M1", "shoe_id": "A-41-HUA"}, {"member_id": "B1-M2", "shoe_id": "B-44-QIU"}], "request_id": "rentdemo-b1-pickup-bad-style"}'
+-> HTTP 422
+  ✓ Pickup ORD-B1 with a 花样刀 shoe instead of 球刀 -> 422 returned HTTP 422
+  ✓ style mismatch rejected
+
+--- [17] Pickup ORD-B1 using the rearranged plan
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-B1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b1-pickup' \
+  --data '{"assignments": [{"member_id": "B1-M1", "shoe_id": "B-41-QIU"}, {"member_id": "B1-M2", "shoe_id": "B-44-QIU"}], "request_id": "rentdemo-b1-pickup"}'
+-> HTTP 200
+  ✓ Pickup ORD-B1 using the rearranged plan returned HTTP 200
+  ✓ ORD-B1 picked up with its current plan
+
+--- [18] Pickup ORD-B2 using the refreshed plan
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-B2/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b2-pickup' \
+  --data '{"assignments": [{"member_id": "B2-M1", "shoe_id": "B-45-QIU"}, {"member_id": "B2-M2", "shoe_id": "B-43-QIU"}], "request_id": "rentdemo-b2-pickup"}'
+-> HTTP 200
+  ✓ Pickup ORD-B2 using the refreshed plan returned HTTP 200
+  ✓ ORD-B2 picked up with its current plan
+
+--- [19] Pickup ORD-B3 using the refreshed plan
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-B3/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b3-pickup' \
+  --data '{"assignments": [{"member_id": "B3-M1", "shoe_id": "B-40-QIU"}, {"member_id": "B3-M2", "shoe_id": "B-42-QIU"}], "request_id": "rentdemo-b3-pickup"}'
+-> HTTP 200
+  ✓ Pickup ORD-B3 using the refreshed plan returned HTTP 200
+  ✓ ORD-B3 picked up with its current plan
+  ✓ all six B shoes B40..B45 are now actually loaned
+
+--- [20] Advance clock to the B-group return moment
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-b-end' \
+  --data '{"to": 40, "request_id": "rentdemo-clk-b-end"}'
+-> HTTP 200
+  ✓ Advance clock to the B-group return moment returned HTTP 200
+
+--- [21] Return B-40 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-40-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-40' \
+  --data '{"note": "B40 归还", "request_id": "rentdemo-b-ret-40"}'
+-> HTTP 200
+  ✓ Return B-40 separately returned HTTP 200
+
+--- [22] Return B-41 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-41-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-41' \
+  --data '{"note": "B41 归还", "request_id": "rentdemo-b-ret-41"}'
+-> HTTP 200
+  ✓ Return B-41 separately returned HTTP 200
+
+--- [23] Return B-42 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-42-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-42' \
+  --data '{"note": "B42 归还", "request_id": "rentdemo-b-ret-42"}'
+-> HTTP 200
+  ✓ Return B-42 separately returned HTTP 200
+
+--- [24] Return B-43 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-43-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-43' \
+  --data '{"note": "B43 归还", "request_id": "rentdemo-b-ret-43"}'
+-> HTTP 200
+  ✓ Return B-43 separately returned HTTP 200
+
+--- [25] Return B-44 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-44-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-44' \
+  --data '{"note": "B44 归还", "request_id": "rentdemo-b-ret-44"}'
+-> HTTP 200
+  ✓ Return B-44 separately returned HTTP 200
+
+--- [26] Return B-45 separately
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/B-45-QIU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-b-ret-45' \
+  --data '{"note": "B45 归还", "request_id": "rentdemo-b-ret-45"}'
+-> HTTP 200
+  ✓ Return B-45 separately returned HTTP 200
+  ✓ all three B groups are returned after per-shoe confirmations
+
+########## Act 3: overdue cascade -> 待调剂 -> ordered recovery ##########
+
+--- [27] Register six 速滑 shoes C-38..C-43
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-add-c-shoes' \
+  --data '{"shoes": [{"id": "C-38-SU", "size": 38, "style": "速滑"}, {"id": "C-39-SU", "size": 39, "style": "速滑"}, {"id": "C-40-SU", "size": 40, "style": "速滑"}, {"id": "C-41-SU", "size": 41, "style": "速滑"}, {"id": "C-42-SU", "size": 42, "style": "速滑"}, {"id": "C-43-SU", "size": 43, "style": "速滑"}], "request_id": "rentdemo-add-c-shoes"}'
+-> HTTP 201
+  ✓ Register six 速滑 shoes C-38..C-43 returned HTTP 201
+
+--- [28] Advance clock to T+50 (EARLY slot)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-c-early' \
+  --data '{"to": 50, "request_id": "rentdemo-clk-c-early"}'
+-> HTTP 200
+  ✓ Advance clock to T+50 (EARLY slot) returned HTTP 200
+
+--- [29] Create EARLY group [50,60): E2 only accepts size 38
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-early' \
+  --data '{"id": "ORD-EARLY", "start": 50, "end": 60, "members": [{"id": "E1", "options": [{"size": 38, "style": "速滑"}, {"size": 39, "style": "速滑"}]}, {"id": "E2", "options": [{"size": 38, "style": "速滑"}]}], "request_id": "rentdemo-create-early"}'
+-> HTTP 201
+  ✓ Create EARLY group [50,60): E2 only accepts size 38 returned HTTP 201
+  ✓ EARLY plan puts E2 on C38 and E1 on C39
+
+--- [30] Confirm EARLY actual pickup (C39/C38)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-EARLY/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-early-pickup' \
+  --data '{"assignments": [{"member_id": "E1", "shoe_id": "C-39-SU"}, {"member_id": "E2", "shoe_id": "C-38-SU"}], "request_id": "rentdemo-early-pickup"}'
+-> HTTP 200
+  ✓ Confirm EARLY actual pickup (C39/C38) returned HTTP 200
+  ✓ ORD-EARLY picked up with its current plan
+
+--- [31] Create G1 [80,90): forced chain on C38/C40
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-g1' \
+  --data '{"id": "ORD-G1", "start": 80, "end": 90, "members": [{"id": "G1-M1", "options": [{"size": 38, "style": "速滑"}]}, {"id": "G1-M2", "options": [{"size": 38, "style": "速滑"}, {"size": 40, "style": "速滑"}]}], "request_id": "rentdemo-create-g1"}'
+-> HTTP 201
+  ✓ Create G1 [80,90): forced chain on C38/C40 returned HTTP 201
+  ✓ G1 planned to reuse EARLY's C38 after the scheduled 60 return
+
+--- [32] Create G2 [80,90): forced chain on C39/C41
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-g2' \
+  --data '{"id": "ORD-G2", "start": 80, "end": 90, "members": [{"id": "G2-M1", "options": [{"size": 39, "style": "速滑"}]}, {"id": "G2-M2", "options": [{"size": 39, "style": "速滑"}, {"size": 41, "style": "速滑"}]}], "request_id": "rentdemo-create-g2"}'
+-> HTTP 201
+  ✓ Create G2 [80,90): forced chain on C39/C41 returned HTTP 201
+  ✓ G2 planned to reuse EARLY's C39 after the scheduled return
+
+--- [33] Advance to T+65: EARLY's 60 return moment passed, C38/C39 overdue
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-overdue' \
+  --data '{"to": 65, "request_id": "rentdemo-clk-overdue"}'
+-> HTTP 200
+{
+  "service": "ice-rink-rental",
+  "clock": 65,
+  "counts": {
+    "orders": {
+      "committed": 0,
+      "pending_adjustment": 2,
+      "picked_up": 1,
+      "returned": 4,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 16,
+      "disabled": 0
+    },
+    "active_loans": 2
+  },
+  "retention": {
+    "committed_order_ids": [],
+    "pending_order_ids": [
+      "ORD-G1",
+      "ORD-G2"
+    ]
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-40-QIU",
+      "size": "40",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-41-QIU",
+      "size": "41",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-42-QIU",
+      "size": "42",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-43-QIU",
+      "size": "43",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-44-QIU",
+      "size": "44",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-45-QIU",
+      "size": "45",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-46-QIU",
+      "size": "46",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-38-SU",
+      "size": "38",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": {
+        "order_id": "ORD-EARLY",
+        "member_id": "E2",
+        "picked_at_clock": 50
+      },
+      "overdue": true
+    },
+    {
+      "id": "C-39-SU",
+      "size": "39",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": {
+        "order_id": "ORD-EARLY",
+        "member_id": "E1",
+        "picked_at_clock": 50
+      },
+      "overdue": true
+    },
+    {
+      "id": "C-40-SU",
+      "size": "40",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-41-SU",
+      "size": "41",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-42-SU",
+      "size": "42",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-43-SU",
+      "size": "43",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+     
+... (response truncated in transcript display)
+  ✓ Advance to T+65: EARLY's 60 return moment passed, C38/C39 overdue returned HTTP 200
+  ✓ C38/C39 flagged overdue and blocked from planning
+  ✓ both G1 and G2 move to 待调剂 in acceptance order
+  ✓ G1/G2 query status is pending_adjustment
+
+--- [34] Pickup of a 待调剂 order is refused -> 409
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-G1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-g1-pickup-blocked' \
+  --data '{"assignments": [{"member_id": "G1-M1", "shoe_id": "C-38-SU"}, {"member_id": "G1-M2", "shoe_id": "C-40-SU"}], "request_id": "rentdemo-g1-pickup-blocked"}'
+-> HTTP 409
+  ✓ Pickup of a 待调剂 order is refused -> 409 returned HTTP 409
+  ✓ pending order cannot be picked up
+
+--- [35] Advance to T+66
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-66' \
+  --data '{"to": 66, "request_id": "rentdemo-clk-66"}'
+-> HTTP 200
+  ✓ Advance to T+66 returned HTTP 200
+
+--- [36] Partial return: only C38 comes back (C39 still overdue)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-38-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c38-partial-return' \
+  --data '{"note": "部分归还 C38", "request_id": "rentdemo-c38-partial-return"}'
+-> HTTP 200
+{
+  "service": "ice-rink-rental",
+  "clock": 66,
+  "counts": {
+    "orders": {
+      "committed": 1,
+      "pending_adjustment": 1,
+      "picked_up": 1,
+      "returned": 4,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 16,
+      "disabled": 0
+    },
+    "active_loans": 1
+  },
+  "retention": {
+    "committed_order_ids": [
+      "ORD-G1"
+    ],
+    "pending_order_ids": [
+      "ORD-G2"
+    ]
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-40-QIU",
+      "size": "40",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-41-QIU",
+      "size": "41",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-42-QIU",
+      "size": "42",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-43-QIU",
+      "size": "43",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-44-QIU",
+      "size": "44",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-45-QIU",
+      "size": "45",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-46-QIU",
+      "size": "46",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-38-SU",
+      "size": "38",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-39-SU",
+      "size": "39",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": {
+        "order_id": "ORD-EARLY",
+        "member_id": "E1",
+        "picked_at_clock": 50
+      },
+      "overdue": true
+    },
+    {
+      "id": "C-40-SU",
+      "size": "40",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-41-SU",
+      "size": "41",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-42-SU",
+      "size": "42",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-43-SU",
+      "size": "43",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "returned",
+      "m
+... (response truncated in transcript display)
+  ✓ Partial return: only C38 comes back (C39 still overdue) returned HTTP 200
+  ✓ oldest pending G1 is restored to commitment first
+  ✓ G1 restoration audited
+  ✓ G2 still waits for overdue C39
+
+--- [37] New order ORD-NEW (one member accepts only size 41) arrives
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-new' \
+  --data '{"id": "ORD-NEW", "start": 80, "end": 90, "members": [{"id": "N1", "options": [{"size": 41, "style": "速滑"}]}], "request_id": "rentdemo-create-new"}'
+-> HTTP 201
+  ✓ New order ORD-NEW (one member accepts only size 41) arrives returned HTTP 201
+  ✓ NEW is retained while older G2 remains skipped
+
+--- [38] Advance to T+67
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-67' \
+  --data '{"to": 67, "request_id": "rentdemo-clk-67"}'
+-> HTTP 200
+  ✓ Advance to T+67 returned HTTP 200
+
+--- [39] Return the last overdue shoe C39: EARLY fully returned
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-39-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c39-return' \
+  --data '{"note": "C39 归还，逾期解除", "request_id": "rentdemo-c39-return"}'
+-> HTTP 200
+{
+  "service": "ice-rink-rental",
+  "clock": 67,
+  "counts": {
+    "orders": {
+      "committed": 2,
+      "pending_adjustment": 1,
+      "picked_up": 0,
+      "returned": 5,
+      "expired": 0,
+      "canceled": 0
+    },
+    "shoes": {
+      "available": 16,
+      "disabled": 0
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [
+      "ORD-G1",
+      "ORD-G2"
+    ],
+    "pending_order_ids": [
+      "ORD-NEW"
+    ]
+  },
+  "shoes": [
+    {
+      "id": "A-41-HUA",
+      "size": "41",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-42-HUA",
+      "size": "42",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "A-43-HUA",
+      "size": "43",
+      "style": "花样刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-40-QIU",
+      "size": "40",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-41-QIU",
+      "size": "41",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-42-QIU",
+      "size": "42",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-43-QIU",
+      "size": "43",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-44-QIU",
+      "size": "44",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-45-QIU",
+      "size": "45",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "B-46-QIU",
+      "size": "46",
+      "style": "球刀",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:39+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-38-SU",
+      "size": "38",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-39-SU",
+      "size": "39",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-40-SU",
+      "size": "40",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-41-SU",
+      "size": "41",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-42-SU",
+      "size": "42",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    },
+    {
+      "id": "C-43-SU",
+      "size": "43",
+      "style": "速滑",
+      "status": "available",
+      "disabled_reason": null,
+      "disabled_at_clock": null,
+      "created_at": "2026-12-06T08:22:40+00:00",
+      "active_loan": null,
+      "overdue": false
+    }
+  ],
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "accept_seq": 1,
+      "start": 10,
+      "end": 20,
+      "status": "returned",
+      "members": [
+        {
+          "id": "M1",
+          "options": [
+           
+... (response truncated in transcript display)
+  ✓ Return the last overdue shoe C39: EARLY fully returned returned HTTP 200
+  ✓ EARLY order becomes returned
+  ✓ G2 (older than NEW) is restored and takes C39/C41
+  ✓ G2 restoration audited
+  ✓ later NEW cannot preempt the fulfillable old G2 -> 待调剂
+
+--- [40] Add a second size-41 速滑 shoe (unique id, same attributes)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-add-c41x' \
+  --data '{"shoes": [{"id": "C-41-X", "size": 41, "style": "速滑"}], "request_id": "rentdemo-add-c41x"}'
+-> HTTP 201
+  ✓ Add a second size-41 速滑 shoe (unique id, same attributes) returned HTTP 201
+  ✓ new shoe lets the deferred NEW recover with the duplicate 41
+
+--- [41] Advance to the G/G/NEW slot start T+80
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-g-start' \
+  --data '{"to": 80, "request_id": "rentdemo-clk-g-start"}'
+-> HTTP 200
+  ✓ Advance to the G/G/NEW slot start T+80 returned HTTP 200
+
+--- [42] Pickup restored G1
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-G1/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-g1-pickup' \
+  --data '{"assignments": [{"member_id": "G1-M1", "shoe_id": "C-38-SU"}, {"member_id": "G1-M2", "shoe_id": "C-40-SU"}], "request_id": "rentdemo-g1-pickup"}'
+-> HTTP 200
+  ✓ Pickup restored G1 returned HTTP 200
+  ✓ ORD-G1 picked up with its current plan
+
+--- [43] Pickup restored G2
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-G2/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-g2-pickup' \
+  --data '{"assignments": [{"member_id": "G2-M1", "shoe_id": "C-39-SU"}, {"member_id": "G2-M2", "shoe_id": "C-41-SU"}], "request_id": "rentdemo-g2-pickup"}'
+-> HTTP 200
+  ✓ Pickup restored G2 returned HTTP 200
+  ✓ ORD-G2 picked up with its current plan
+
+--- [44] Pickup recovered NEW
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-NEW/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-new-pickup' \
+  --data '{"assignments": [{"member_id": "N1", "shoe_id": "C-41-X"}], "request_id": "rentdemo-new-pickup"}'
+-> HTTP 200
+  ✓ Pickup recovered NEW returned HTTP 200
+  ✓ ORD-NEW picked up with its current plan
+
+--- [45] Advance to T+90 (slot end; loans now due)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-g-end' \
+  --data '{"to": 90, "request_id": "rentdemo-clk-g-end"}'
+-> HTTP 200
+  ✓ Advance to T+90 (slot end; loans now due) returned HTTP 200
+  ✓ five C shoes are out on G1/G2/NEW
+
+--- [46] Return C-38-SU
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-38-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c-ret-0' \
+  --data '{"needs_repair": false, "note": "归还", "request_id": "rentdemo-c-ret-0"}'
+-> HTTP 200
+  ✓ Return C-38-SU returned HTTP 200
+
+--- [47] Return C-39-SU
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-39-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c-ret-1' \
+  --data '{"needs_repair": false, "note": "归还", "request_id": "rentdemo-c-ret-1"}'
+-> HTTP 200
+  ✓ Return C-39-SU returned HTTP 200
+
+--- [48] Return C-40-SU with repair flag
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-40-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c-ret-2' \
+  --data '{"needs_repair": true, "note": "归还；需修理", "request_id": "rentdemo-c-ret-2"}'
+-> HTTP 200
+  ✓ Return C-40-SU with repair flag returned HTTP 200
+
+--- [49] Return C-41-SU
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-41-SU/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c-ret-3' \
+  --data '{"needs_repair": false, "note": "归还", "request_id": "rentdemo-c-ret-3"}'
+-> HTTP 200
+  ✓ Return C-41-SU returned HTTP 200
+
+--- [50] Return C-41-X
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-41-X/return' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c-ret-4' \
+  --data '{"needs_repair": false, "note": "归还", "request_id": "rentdemo-c-ret-4"}'
+-> HTTP 200
+  ✓ Return C-41-X returned HTTP 200
+
+--- [51] Restore C-40 after its repair
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes/C-40-SU/restore' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-c40-restore' \
+  --data '{"request_id": "rentdemo-c40-restore"}'
+-> HTTP 200
+  ✓ Restore C-40 after its repair returned HTTP 200
+  ✓ G1/G2/NEW all returned after per-shoe confirmations
+
+########## Act 4: expiry and cancellation states ##########
+
+--- [52] Add Z-44-HUA size 44 花样刀
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-add-z' \
+  --data '{"shoes": [{"id": "Z-44-HUA", "size": 44, "style": "花样刀"}], "request_id": "rentdemo-add-z"}'
+-> HTTP 201
+  ✓ Add Z-44-HUA size 44 花样刀 returned HTTP 201
+
+--- [53] Create ORD-EXPIRE [100,110)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-expire' \
+  --data '{"id": "ORD-EXPIRE", "start": 100, "end": 110, "members": [{"id": "Z1", "options": [{"size": 44, "style": "花样刀"}]}], "request_id": "rentdemo-create-expire"}'
+-> HTTP 201
+  ✓ Create ORD-EXPIRE [100,110) returned HTTP 201
+
+--- [54] Create ORD-CANCEL [120,130)
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-create-cancel' \
+  --data '{"id": "ORD-CANCEL", "start": 120, "end": 130, "members": [{"id": "C1", "options": [{"size": 43, "style": "花样刀"}]}], "request_id": "rentdemo-create-cancel"}'
+-> HTTP 201
+  ✓ Create ORD-CANCEL [120,130) returned HTTP 201
+
+--- [55] Cancel ORD-CANCEL before pickup
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-CANCEL/cancel' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-cancel-order' \
+  --data '{"note": "团体取消", "request_id": "rentdemo-cancel-order"}'
+-> HTTP 200
+  ✓ Cancel ORD-CANCEL before pickup returned HTTP 200
+  ✓ ORD-CANCEL canceled
+
+--- [56] Advance to T+110: ORD-EXPIRE reaches its return moment
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-expire' \
+  --data '{"to": 110, "request_id": "rentdemo-clk-expire"}'
+-> HTTP 200
+  ✓ Advance to T+110: ORD-EXPIRE reaches its return moment returned HTTP 200
+  ✓ ORD-EXPIRE marked expired
+  ✓ expired order query shows expired
+
+--- [57] Pickup of an expired order -> 409
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/orders/ORD-EXPIRE/pickup' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-expired-pickup' \
+  --data '{"assignments": [{"member_id": "Z1", "shoe_id": "Z-44-HUA"}], "request_id": "rentdemo-expired-pickup"}'
+-> HTTP 409
+  ✓ Pickup of an expired order -> 409 returned HTTP 409
+  ✓ expired order cannot be picked up
+
+--- [58] Advance to T+130
+curl -sS -X POST 'http://127.0.0.1:41527/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-clk-final' \
+  --data '{"to": 130, "request_id": "rentdemo-clk-final"}'
+-> HTTP 200
+  ✓ Advance to T+130 returned HTTP 200
+
+Final rental ledger summary:
+{
+  "clock": 130,
+  "counts": {
+    "orders": {
+      "committed": 0,
+      "pending_adjustment": 0,
+      "picked_up": 0,
+      "returned": 8,
+      "expired": 1,
+      "canceled": 1
+    },
+    "shoes": {
+      "available": 18,
+      "disabled": 0
+    },
+    "active_loans": 0
+  },
+  "retention": {
+    "committed_order_ids": [],
+    "pending_order_ids": []
+  },
+  "orders": [
+    {
+      "id": "ORD-A1",
+      "status": "returned",
+      "accept_seq": 1,
+      "interval": [
+        10,
+        20
+      ]
+    },
+    {
+      "id": "ORD-B1",
+      "status": "returned",
+      "accept_seq": 2,
+      "interval": [
+        30,
+        40
+      ]
+    },
+    {
+      "id": "ORD-B2",
+      "status": "returned",
+      "accept_seq": 3,
+      "interval": [
+        30,
+        40
+      ]
+    },
+    {
+      "id": "ORD-B3",
+      "status": "returned",
+      "accept_seq": 4,
+      "interval": [
+        30,
+        40
+      ]
+    },
+    {
+      "id": "ORD-EARLY",
+      "status": "returned",
+      "accept_seq": 5,
+      "interval": [
+        50,
+        60
+      ]
+    },
+    {
+      "id": "ORD-G1",
+      "status": "returned",
+      "accept_seq": 6,
+      "interval": [
+        80,
+        90
+      ]
+    },
+    {
+      "id": "ORD-G2",
+      "status": "returned",
+      "accept_seq": 7,
+      "interval": [
+        80,
+        90
+      ]
+    },
+    {
+      "id": "ORD-NEW",
+      "status": "returned",
+      "accept_seq": 8,
+      "interval": [
+        80,
+        90
+      ]
+    },
+    {
+      "id": "ORD-EXPIRE",
+      "status": "expired",
+      "accept_seq": 9,
+      "interval": [
+        100,
+        110
+      ]
+    },
+    {
+      "id": "ORD-CANCEL",
+      "status": "canceled",
+      "accept_seq": 10,
+      "interval": [
+        120,
+        130
+      ]
+    }
+  ]
+}
+
+================================================================================
+Restart check: stop the server and reopen the same SQLite database
+================================================================================
+  ✓ integer clock survives restart at T+130 (= 130)
+  ✓ all ten story order states survive restart
+  ✓ request-number result table survives restart
+  ✓ successful pickup request can be replayed after restart
+
+================================================================================
+Concurrency check: concurrent reservations / pickups / returns / repair / clock advances
+================================================================================
+
+--- [59] Concurrency setup: advance to T+200
+curl -sS -X POST 'http://127.0.0.1:39475/api/rental/clock/advance' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-conc-clock' \
+  --data '{"to": 200, "request_id": "rentdemo-conc-clock"}'
+-> HTTP 200
+  ✓ Concurrency setup: advance to T+200 returned HTTP 200
+
+--- [60] Add one shared concurrency shoe
+curl -sS -X POST 'http://127.0.0.1:39475/api/rental/shoes' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Request-Id: rentdemo-conc-shoe' \
+  --data '{"shoes": [{"id": "CONC-SHOE", "size": 39, "style": "并发刀"}], "request_id": "rentdemo-conc-shoe"}'
+-> HTTP 201
+  ✓ Add one shared concurrency shoe returned HTTP 201
+  ✓ concurrency shoe added
+  ✓ eight concurrent reservations all persisted (each with its own request id)
+  ✓ eight concurrent orders for one shoe: exactly the earliest accepted is committed, seven are 待调剂
+  ✓ the committed winner is the earliest acceptance sequence
+  ✓ winner plan uses the single concurrency shoe
+  ✓ eight concurrent pickups of the winner: exactly one transition
+  ✓ eight concurrent returns of one shoe: exactly one closes the loan
+  ✓ eight concurrent disable requests: exactly one status transition
+  ✓ eight concurrent restore requests: exactly one status transition
+  ✓ four concurrent clock deltas serialize as consecutive increments
+  ✓ final clock is T+204
+  ✓ no shoe appears on two active loans
+
+================================================================================
+ALL RENTAL DEMO CHECKS PASSED
+================================================================================

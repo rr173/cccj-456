@@ -21,6 +21,8 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from service import LedgerService  # noqa: E402
+from rental import RentalService  # noqa: E402
+from storage import Database  # noqa: E402
 from solver import LedgerError  # noqa: E402
 
 MAX_BODY_BYTES = 1_000_000
@@ -28,6 +30,7 @@ MAX_BODY_BYTES = 1_000_000
 
 class IceLedgerHandler(BaseHTTPRequestHandler):
     service: LedgerService | None = None
+    rental_service: RentalService | None = None
 
     server_version = "IceRinkLedger/1.0"
 
@@ -126,6 +129,25 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
                 result = self.service.get_session(parts[2])
             elif len(parts) == 3 and parts[0] == "api" and parts[1] == "requests":
                 result = self.service.get_idempotent_request(parts[2])
+
+            # ------------------------------------------------ rental ledger
+            elif parts == ["api", "rental", "ledger"]:
+                assert self.rental_service is not None
+                result = self.rental_service.ledger()
+            elif parts == ["api", "rental", "shoes"]:
+                assert self.rental_service is not None
+                result = self.rental_service.list_shoes()
+            elif parts == ["api", "rental", "orders"]:
+                assert self.rental_service is not None
+                result = self.rental_service.list_orders()
+            elif (
+                len(parts) == 4
+                and parts[0] == "api"
+                and parts[1] == "rental"
+                and parts[2] == "orders"
+            ):
+                assert self.rental_service is not None
+                result = self.rental_service.get_order(parts[3])
             else:
                 raise LedgerError("NOT_FOUND", f"unknown GET path {path!r}", status=404)
 
@@ -177,6 +199,45 @@ class IceLedgerHandler(BaseHTTPRequestHandler):
                 and parts[3] == "clear"
             ):
                 result = self.service.clear_session(parts[2], request_id, body)
+
+            # ------------------------------------------------ rental ledger
+            elif parts == ["api", "rental", "shoes"]:
+                assert self.rental_service is not None
+                result = self.rental_service.add_shoes(request_id, body)
+            elif parts == ["api", "rental", "clock", "advance"]:
+                assert self.rental_service is not None
+                result = self.rental_service.advance_clock(request_id, body)
+            elif parts == ["api", "rental", "orders"]:
+                assert self.rental_service is not None
+                result = self.rental_service.create_order(request_id, body)
+            elif (
+                len(parts) == 5
+                and parts[0] == "api"
+                and parts[1] == "rental"
+                and parts[2] == "shoes"
+                and parts[4] in ("disable", "restore", "return")
+            ):
+                assert self.rental_service is not None
+                shoe_id = parts[3]
+                if parts[4] == "disable":
+                    result = self.rental_service.disable_shoe(shoe_id, request_id, body)
+                elif parts[4] == "restore":
+                    result = self.rental_service.restore_shoe(shoe_id, request_id, body)
+                else:
+                    result = self.rental_service.return_shoe(shoe_id, request_id, body)
+            elif (
+                len(parts) == 5
+                and parts[0] == "api"
+                and parts[1] == "rental"
+                and parts[2] == "orders"
+                and parts[4] in ("cancel", "pickup")
+            ):
+                assert self.rental_service is not None
+                order_id = parts[3]
+                if parts[4] == "cancel":
+                    result = self.rental_service.cancel_order(order_id, request_id, body)
+                else:
+                    result = self.rental_service.pickup_order(order_id, request_id, body)
             else:
                 raise LedgerError("NOT_FOUND", f"unknown POST path {path!r}", status=404)
 
@@ -208,14 +269,17 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    service = LedgerService(args.db)
+    db = Database(args.db)
+    service = LedgerService(args.db, db=db)
+    rental_service = RentalService(db)
     IceLedgerHandler.service = service
+    IceLedgerHandler.rental_service = rental_service
     httpd = ThreadingHTTPServer((args.host, args.port), IceLedgerHandler)
     httpd.daemon_threads = True
 
     print(
         f"Ice-rink ledger listening on http://{args.host}:{args.port} "
-        f"(db={args.db})",
+        f"(db={args.db}; maintenance + skate rental ledgers enabled)",
         flush=True,
     )
     try:
@@ -225,6 +289,7 @@ def main() -> int:
     finally:
         httpd.server_close()
         service.close()
+        rental_service.close()
     return 0
 
 

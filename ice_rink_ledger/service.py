@@ -53,8 +53,10 @@ def _object(payload: Any) -> dict[str, Any]:
 
 
 class LedgerService:
-    def __init__(self, db_path: str) -> None:
-        self.db = Database(db_path)
+    def __init__(self, db_path: str, db: Database | None = None) -> None:
+        # The rental subsystem shares the same Database (and therefore the
+        # same process write lock and SQLite file) when hosted in one server.
+        self.db = db if db is not None else Database(db_path)
 
     def close(self) -> None:
         # Connections are short-lived; this hook exists for graceful shutdown.
